@@ -383,6 +383,10 @@ func (c *Channel) PutMessage(m *Message) error {
 	return nil
 }
 
+// put can happen concurrently from
+// - topic.messagePump via PutMessage
+// - queueScanWorker via processInFlightQueue/processDeferredQueue
+// - protocolV2.IOLoop via RequeueMessage
 func (c *Channel) put(m *Message) error {
 	if c.topologyAwareConsumption {
 		// Attempt zone local, region local and finally the memory channel
