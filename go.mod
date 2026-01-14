@@ -8,6 +8,7 @@ require (
 	github.com/bitly/timer_metrics v1.0.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/bmizerany/perks v0.0.0-20230307044200-03f9df79da1e
+	github.com/dlclark/regexp2 v1.11.5
 	github.com/golang/snappy v1.0.0
 	github.com/judwhite/go-svc v1.2.1
 	github.com/julienschmidt/httprouter v1.3.0
