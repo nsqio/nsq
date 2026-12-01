@@ -100,10 +100,11 @@ func (n *NSQD) lookupLoop() {
 				n.logf(LOG_INFO, "LOOKUP(%s): adding peer", host)
 				lookupPeer := newLookupPeer(host, n.getOpts().MaxBodySize, n.logf,
 					connectCallback(n, hostname))
+				// Keep the peer when the dial fails. Command reconnects lazily on the
+				// next heartbeat or REGISTER; the address is recorded to avoid a duplicate.
 				if _, err := lookupPeer.Command(nil); err != nil { // start the connection
 					n.logf(LOG_ERROR, "LOOKUP(%s): failed to start connection - %s", host, err)
 					_ = lookupPeer.Close()
-					continue
 				}
 				lookupPeers = append(lookupPeers, lookupPeer)
 				lookupAddrs = append(lookupAddrs, host)
