@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -234,5 +235,100 @@ func BenchmarkTopicToChannelPut(b *testing.B) {
 
 	for len(channel.memoryMsgChan) != b.N {
 		runtime.Gosched()
+	}
+}
+
+func TestTopicCloseConcurrentPutNoLoss(t *testing.T) {
+	for round := 0; round < 10; round++ {
+		dataPath, err := os.MkdirTemp("", "nsq-topic-close-test-")
+		test.Nil(t, err)
+
+		opts := NewOptions()
+		opts.Logger = test.NewTestLogger(t)
+		opts.DataPath = dataPath
+		opts.MemQueueSize = 10
+		_, _, nsqd1 := mustStartNSQD(opts)
+
+		topicName := "test_close_put_loss"
+		topic := nsqd1.GetTopic(topicName)
+
+		var mu sync.Mutex
+		acked := make(map[MessageID]struct{})
+		started := make(chan struct{}, 1)
+		stop := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			first := true
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				batch := make([]*Message, 1000)
+				for i := range batch {
+					batch[i] = NewMessage(topic.GenerateID(), []byte("important-payload"))
+				}
+				if first {
+					first = false
+					started <- struct{}{}
+				}
+				if err := topic.PutMessages(batch); err == nil {
+					mu.Lock()
+					for _, m := range batch {
+						acked[m.ID] = struct{}{}
+					}
+					mu.Unlock()
+				} else {
+					return
+				}
+			}
+		}()
+
+		<-started
+		time.Sleep(1 * time.Millisecond)
+		_ = topic.Close()
+		close(stop)
+		wg.Wait()
+		if n := len(topic.memoryMsgChan); n != 0 {
+			nsqd1.Exit()
+			_ = os.RemoveAll(dataPath)
+			t.Fatalf("round %d: %d messages stranded in memoryMsgChan after Topic.Close() flush", round, n)
+		}
+		nsqd1.Exit()
+
+		// Restart nsqd on the same DataPath and verify every acknowledged message survived.
+		opts2 := NewOptions()
+		opts2.Logger = test.NewTestLogger(t)
+		opts2.DataPath = dataPath
+		opts2.MemQueueSize = 10000
+		_, _, nsqd2 := mustStartNSQD(opts2)
+		err = nsqd2.LoadMetadata()
+		test.Nil(t, err)
+
+		topic2 := nsqd2.GetTopic(topicName)
+		ch := topic2.GetChannel("verify")
+
+		recovered := make(map[MessageID]struct{})
+		deadline := time.After(2 * time.Second)
+		for len(recovered) < len(acked) {
+			select {
+			case m := <-ch.memoryMsgChan:
+				recovered[m.ID] = struct{}{}
+			case b := <-ch.backend.ReadChan():
+				m, err := decodeMessage(b)
+				test.Nil(t, err)
+				recovered[m.ID] = struct{}{}
+			case <-deadline:
+				nsqd2.Exit()
+				_ = os.RemoveAll(dataPath)
+				t.Fatalf("round %d: lost acknowledged messages across Topic.Close/restart: acked=%d recovered=%d", round, len(acked), len(recovered))
+			}
+		}
+
+		nsqd2.Exit()
+		_ = os.RemoveAll(dataPath)
 	}
 }
