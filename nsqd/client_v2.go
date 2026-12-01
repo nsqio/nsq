@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -181,7 +182,8 @@ type clientV2 struct {
 
 	SampleRate int32
 
-	IdentifyEventChan chan identifyEvent
+	IdentifyEventChan chan int
+	identifyEvent     identifyEvent
 	SubEventChan      chan *Channel
 
 	TLS     int32
@@ -227,7 +229,7 @@ func newClientV2(id int64, conn net.Conn, nsqd *NSQD) *clientV2 {
 		Hostname: identifier,
 
 		SubEventChan:      make(chan *Channel, 1),
-		IdentifyEventChan: make(chan identifyEvent, 1),
+		IdentifyEventChan: make(chan int, 1),
 
 		// heartbeats are client configurable but default to 30s
 		HeartbeatInterval: nsqd.getOpts().ClientTimeout / 2,
@@ -292,9 +294,13 @@ func (c *clientV2) Identify(data identifyDataV2) error {
 		TopologyZone:        c.TopologyZone,
 	}
 
+	c.metaLock.Lock()
+	c.identifyEvent = ie
+	c.metaLock.Unlock()
+
 	// update the client's message pump
 	select {
-	case c.IdentifyEventChan <- ie:
+	case c.IdentifyEventChan <- 1:
 	default:
 	}
 
@@ -553,7 +559,16 @@ func (c *clientV2) SetOutputBuffer(desiredSize int, desiredTimeout int) error {
 		if err != nil {
 			return err
 		}
-		c.Writer = bufio.NewWriterSize(c.Conn, c.OutputBufferSize)
+		var w io.Writer = c.Conn
+		if c.tlsConn != nil {
+			w = c.tlsConn
+		}
+		if c.flateWriter != nil {
+			w = c.flateWriter
+		} else if c.snappyWriter != nil {
+			w = c.snappyWriter
+		}
+		c.Writer = bufio.NewWriterSize(w, c.OutputBufferSize)
 	}
 
 	return nil
