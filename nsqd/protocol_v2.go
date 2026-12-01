@@ -301,9 +301,10 @@ func (p *protocolV2) messagePump(client *clientV2, startedChan chan bool) {
 		case subChannel = <-subEventChan:
 			// you can't SUB anymore
 			subEventChan = nil
-		case identifyData := <-identifyEventChan:
-			// you can't IDENTIFY anymore
-			identifyEventChan = nil
+		case <-identifyEventChan:
+			client.metaLock.RLock()
+			identifyData := client.identifyEvent
+			client.metaLock.RUnlock()
 
 			outputBufferTicker.Stop()
 			if identifyData.OutputBufferTimeout > 0 {
@@ -317,18 +318,12 @@ func (p *protocolV2) messagePump(client *clientV2, startedChan chan bool) {
 				heartbeatChan = heartbeatTicker.C
 			}
 
-			if identifyData.SampleRate > 0 {
-				sampleRate = identifyData.SampleRate
-			}
+			sampleRate = identifyData.SampleRate
 
 			msgTimeout = identifyData.MsgTimeout
 			isToplogyAware := p.nsqd.getOpts().HasExperiment(TopologyAwareConsumption)
-			if identifyData.TopologyZone == p.nsqd.getOpts().TopologyZone && isToplogyAware {
-				zoneLocal = true
-			}
-			if identifyData.TopologyRegion == p.nsqd.getOpts().TopologyRegion && isToplogyAware {
-				regionLocal = true
-			}
+			zoneLocal = identifyData.TopologyZone == p.nsqd.getOpts().TopologyZone && isToplogyAware
+			regionLocal = identifyData.TopologyRegion == p.nsqd.getOpts().TopologyRegion && isToplogyAware
 		case <-heartbeatChan:
 			err = p.Send(client, frameTypeResponse, heartbeatBytes)
 			if err != nil {
@@ -450,6 +445,12 @@ func (p *protocolV2) IDENTIFY(client *clientV2, params [][]byte) ([]byte, error)
 
 	if deflate && snappy {
 		return nil, protocol.NewFatalClientErr(nil, "E_IDENTIFY_FAILED", "cannot enable both deflate and snappy compression")
+	}
+	if tlsv1 && atomic.LoadInt32(&client.TLS) == 1 {
+		return nil, protocol.NewFatalClientErr(nil, "E_IDENTIFY_FAILED", "TLS already enabled")
+	}
+	if (deflate || snappy) && (atomic.LoadInt32(&client.Deflate) == 1 || atomic.LoadInt32(&client.Snappy) == 1) {
+		return nil, protocol.NewFatalClientErr(nil, "E_IDENTIFY_FAILED", "compression already enabled")
 	}
 
 	resp, err := json.Marshal(struct {

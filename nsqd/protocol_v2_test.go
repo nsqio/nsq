@@ -2079,3 +2079,105 @@ func BenchmarkProtocolV2MultiSub2(b *testing.B)  { benchmarkProtocolV2MultiSub(b
 func BenchmarkProtocolV2MultiSub4(b *testing.B)  { benchmarkProtocolV2MultiSub(b, 4) }
 func BenchmarkProtocolV2MultiSub8(b *testing.B)  { benchmarkProtocolV2MultiSub(b, 8) }
 func BenchmarkProtocolV2MultiSub16(b *testing.B) { benchmarkProtocolV2MultiSub(b, 16) }
+
+func TestReidentifyOutputBufferPreservesTLS(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	opts.TLSCert = "./test/certs/server.pem"
+	opts.TLSKey = "./test/certs/server.key"
+	tcpAddr, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	conn, err := mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
+	data := identify(t, conn, map[string]interface{}{
+		"tls_v1": true,
+	}, frameTypeResponse)
+	var r struct {
+		TLSv1 bool `json:"tls_v1"`
+	}
+	err = json.Unmarshal(data, &r)
+	test.Nil(t, err)
+	test.Equal(t, true, r.TLSv1)
+
+	tlsConn := tls.Client(conn, &tls.Config{InsecureSkipVerify: true})
+	err = tlsConn.Handshake()
+	test.Nil(t, err)
+	readValidate(t, tlsConn, frameTypeResponse, "OK")
+
+	// Second IDENTIFY configuring output_buffer_size must keep writing over tlsConn, not raw conn.
+	cmd, _ := nsq.Identify(map[string]interface{}{
+		"feature_negotiation": false,
+		"output_buffer_size":  1024,
+	})
+	_, err = cmd.WriteTo(tlsConn)
+	test.Nil(t, err)
+	readValidate(t, tlsConn, frameTypeResponse, "OK")
+}
+
+func TestReidentifyUpdatesMessagePump(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	opts.MsgTimeout = 5 * time.Second
+	opts.QueueScanInterval = 10 * time.Millisecond
+	opts.QueueScanRefreshInterval = 10 * time.Millisecond
+	tcpAddr, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	topicName := "test_reidentify_msgtmo" + strconv.Itoa(int(time.Now().UnixNano()))
+	topic := nsqd.GetTopic(topicName)
+	topic.GetChannel("ch")
+
+	conn, err := mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
+	// First IDENTIFY sets msg_timeout to 5000ms.
+	identify(t, conn, map[string]interface{}{
+		"msg_timeout": 5000,
+	}, frameTypeResponse)
+
+	// Second IDENTIFY lowers msg_timeout to 1000ms (server acknowledges 1000).
+	data := identify(t, conn, map[string]interface{}{
+		"msg_timeout": 1000,
+	}, frameTypeResponse)
+	var r struct {
+		MsgTimeout int64 `json:"msg_timeout"`
+	}
+	err = json.Unmarshal(data, &r)
+	test.Nil(t, err)
+	test.Equal(t, int64(1000), r.MsgTimeout)
+
+	sub(t, conn, topicName, "ch")
+	_, err = nsq.Ready(1).WriteTo(conn)
+	test.Nil(t, err)
+
+	err = topic.PutMessage(NewMessage(topic.GenerateID(), []byte("hello")))
+	test.Nil(t, err)
+
+	// Receive first delivery (Attempts == 1), do not FIN so it must time out in ~1s.
+	resp, err := nsq.ReadResponse(conn)
+	test.Nil(t, err)
+	frameType, payload, err := nsq.UnpackResponse(resp)
+	test.Nil(t, err)
+	test.Equal(t, frameTypeMessage, frameType)
+	msgOut, err := decodeMessage(payload)
+	test.Nil(t, err)
+	test.Equal(t, uint16(1), msgOut.Attempts)
+
+	// Expect redelivery within 1.5s based on the updated 1000ms msg_timeout.
+	err = conn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	test.Nil(t, err)
+	resp, err = nsq.ReadResponse(conn)
+	test.Nil(t, err)
+	frameType, payload, err = nsq.UnpackResponse(resp)
+	test.Nil(t, err)
+	test.Equal(t, frameTypeMessage, frameType)
+	msgOut2, err := decodeMessage(payload)
+	test.Nil(t, err)
+	test.Equal(t, uint16(2), msgOut2.Attempts)
+}
