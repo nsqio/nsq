@@ -385,6 +385,8 @@ func (t *Topic) exit(deleted bool) error {
 		t.Unlock()
 
 		// empty the queue (deletes the backend files, too)
+		t.Lock()
+		defer t.Unlock()
 		err := t.Empty()
 		if err != nil {
 			return err
@@ -402,6 +404,10 @@ func (t *Topic) exit(deleted bool) error {
 		}
 	}
 	t.RUnlock()
+
+	// wait for any in-flight PutMessage/PutMessages calls before flushing and closing backend
+	t.Lock()
+	defer t.Unlock()
 
 	// write anything leftover to disk
 	err := t.flush()
