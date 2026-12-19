@@ -32,6 +32,21 @@ func maybeWarnMsg(msgs []string) string {
 	return ""
 }
 
+// requireJSONContentType rejects request bodies that are not declared as JSON.
+// A plain HTML form can only send "simple" cross-origin requests, whose
+// Content-Type is text/plain or application/x-www-form-urlencoded, and those
+// are not preflighted. json.Decoder does not care about the media type, so
+// without this check a cross-site form post could drive the state-changing
+// nsqadmin API. Requiring application/json forces a CORS preflight, which a
+// cross-site form cannot satisfy.
+func requireJSONContentType(req *http.Request) error {
+	mediaType, _, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		return http_api.Err{Code: 415, Text: "UNSUPPORTED_MEDIA_TYPE"}
+	}
+	return nil
+}
+
 // this is similar to httputil.NewSingleHostReverseProxy except it passes along basic auth
 func NewSingleHostReverseProxy(target *url.URL, connectTimeout time.Duration, requestTimeout time.Duration) *httputil.ReverseProxy {
 	director := func(req *http.Request) {
@@ -463,6 +478,10 @@ func (s *httpServer) createTopicChannelHandler(w http.ResponseWriter, req *http.
 		return nil, http_api.Err{Code: 403, Text: "FORBIDDEN"}
 	}
 
+	if err := requireJSONContentType(req); err != nil {
+		return nil, err
+	}
+
 	err := json.NewDecoder(req.Body).Decode(&body)
 	if err != nil {
 		return nil, http_api.Err{Code: 400, Text: err.Error()}
@@ -577,6 +596,10 @@ func (s *httpServer) topicChannelAction(req *http.Request, topicName string, cha
 
 	if !s.isAuthorizedAdminRequest(req) {
 		return nil, http_api.Err{Code: 403, Text: "FORBIDDEN"}
+	}
+
+	if err := requireJSONContentType(req); err != nil {
+		return nil, err
 	}
 
 	err := json.NewDecoder(req.Body).Decode(&body)
