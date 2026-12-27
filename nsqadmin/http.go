@@ -34,7 +34,12 @@ func maybeWarnMsg(msgs []string) string {
 
 // this is similar to httputil.NewSingleHostReverseProxy except it passes along basic auth
 func NewSingleHostReverseProxy(target *url.URL, connectTimeout time.Duration, requestTimeout time.Duration) *httputil.ReverseProxy {
-	director := func(req *http.Request) {
+	rewrite := func(pr *httputil.ProxyRequest) {
+		// retain the client's X-Forwarded-For chain
+		pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
+		pr.SetXForwarded()
+
+		req := pr.Out
 		req.URL.Scheme = target.Scheme
 		req.URL.Host = target.Host
 		if target.User != nil {
@@ -43,7 +48,7 @@ func NewSingleHostReverseProxy(target *url.URL, connectTimeout time.Duration, re
 		}
 	}
 	return &httputil.ReverseProxy{
-		Director:  director,
+		Rewrite:   rewrite,
 		Transport: http_api.NewDeadlineTransport(connectTimeout, requestTimeout),
 	}
 }

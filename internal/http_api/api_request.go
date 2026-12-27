@@ -21,7 +21,6 @@ func NewDeadlineTransport(connectTimeout time.Duration, requestTimeout time.Dura
 		DialContext: (&net.Dialer{
 			Timeout:   connectTimeout,
 			KeepAlive: 30 * time.Second,
-			DualStack: true,
 		}).DialContext,
 		ResponseHeaderTimeout: requestTimeout,
 		MaxIdleConns:          100,
