@@ -342,6 +342,7 @@ func TestHTTPCreateTopicPOST(t *testing.T) {
 		"topic": topicName,
 	})
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	test.Nil(t, err)
 	test.Equal(t, 200, resp.StatusCode)
@@ -366,6 +367,7 @@ func TestHTTPCreateTopicChannelPOST(t *testing.T) {
 		"channel": "ch",
 	})
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	test.Nil(t, err)
 	test.Equal(t, 200, resp.StatusCode)
@@ -453,6 +455,7 @@ func TestHTTPPauseTopicPOST(t *testing.T) {
 		"action": "pause",
 	})
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	test.Nil(t, err)
 	_, _ = io.ReadAll(resp.Body)
@@ -464,6 +467,7 @@ func TestHTTPPauseTopicPOST(t *testing.T) {
 		"action": "unpause",
 	})
 	req, _ = http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err = client.Do(req)
 	test.Nil(t, err)
 	test.Equal(t, 200, resp.StatusCode)
@@ -488,6 +492,7 @@ func TestHTTPPauseChannelPOST(t *testing.T) {
 		"action": "pause",
 	})
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	test.Nil(t, err)
 	_, _ = io.ReadAll(resp.Body)
@@ -499,6 +504,7 @@ func TestHTTPPauseChannelPOST(t *testing.T) {
 		"action": "unpause",
 	})
 	req, _ = http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err = client.Do(req)
 	test.Nil(t, err)
 	test.Equal(t, 200, resp.StatusCode)
@@ -525,6 +531,7 @@ func TestHTTPEmptyTopicPOST(t *testing.T) {
 		"action": "empty",
 	})
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	test.Nil(t, err)
 	_, _ = io.ReadAll(resp.Body)
@@ -556,6 +563,7 @@ func TestHTTPEmptyChannelPOST(t *testing.T) {
 		"action": "empty",
 	})
 	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	test.Nil(t, err)
 	_, _ = io.ReadAll(resp.Body)
@@ -647,4 +655,47 @@ func TestHTTPconfigCIDR(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.ReadAll(resp.Body)
 	test.Equal(t, 403, resp.StatusCode)
+}
+
+func TestHTTPCreateTopicPOSTRejectsNonJSON(t *testing.T) {
+	dataPath, nsqds, nsqlookupds, nsqadmin1 := bootstrapNSQCluster(t)
+	defer func() { _ = os.RemoveAll(dataPath) }()
+	defer nsqds[0].Exit()
+	defer nsqlookupds[0].Exit()
+	defer nsqadmin1.Exit()
+
+	time.Sleep(100 * time.Millisecond)
+
+	topicName := "test_create_topic_non_json" + strconv.Itoa(int(time.Now().Unix()))
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"topic": topicName,
+	})
+	url := fmt.Sprintf("http://%s/api/topics", nsqadmin1.RealHTTPAddr())
+	req, _ := http.NewRequest("POST", url, bytes.NewBuffer(body))
+	// A cross-site HTML form can only send this content type without a CORS
+	// preflight, and json.Decoder accepts the JSON body regardless.
+	req.Header.Set("Content-Type", "text/plain")
+	resp, err := http.DefaultClient.Do(req)
+	test.Nil(t, err)
+	_ = resp.Body.Close()
+	test.Equal(t, 415, resp.StatusCode)
+}
+
+func TestHTTPTopicActionPOSTRejectsNonJSON(t *testing.T) {
+	dataPath, nsqds, nsqlookupds, nsqadmin1 := bootstrapNSQCluster(t)
+	defer func() { _ = os.RemoveAll(dataPath) }()
+	defer nsqds[0].Exit()
+	defer nsqlookupds[0].Exit()
+	defer nsqadmin1.Exit()
+
+	time.Sleep(100 * time.Millisecond)
+
+	url := fmt.Sprintf("http://%s/api/topics/existing", nsqadmin1.RealHTTPAddr())
+	req, _ := http.NewRequest("POST", url, bytes.NewBufferString(`{"action":"pause"}`))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
+	test.Nil(t, err)
+	_ = resp.Body.Close()
+	test.Equal(t, 415, resp.StatusCode)
 }
