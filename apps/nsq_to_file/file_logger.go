@@ -193,6 +193,7 @@ func (f *FileLogger) Close() {
 		f.logf(lg.INFO, "[%s/%s] moving finished file %s to %s", f.topic, f.opts.Channel, src, dst)
 		err := exclusiveRename(src, dst)
 		if err == nil {
+			f.out = nil
 			return
 		} else if !os.IsExist(err) {
 			f.logf(lg.FATAL, "[%s/%s] unable to move file from %s to %s: %s", f.topic, f.opts.Channel, src, dst, err)
