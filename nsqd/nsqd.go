@@ -384,7 +384,7 @@ func (n *NSQD) LoadMetadata() error {
 				continue
 			}
 			channel, err := topic.GetOrCreateChannel(c.Name)
-			if c.Paused && err != nil {
+			if c.Paused && err == nil {
 				if err := channel.Pause(); err != nil {
 					n.logf(LOG_ERROR, "CHANNEL(%s): failed to pause while loading metadata - %s", c.Name, err)
 				}

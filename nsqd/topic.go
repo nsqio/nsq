@@ -135,7 +135,7 @@ func (t *Topic) GetOrCreateChannel(channelName string) (*Channel, error) {
 	channel, isNew, err := t.getOrCreateChannel(channelName)
 	t.Unlock()
 
-	if isNew && err != nil {
+	if isNew && err == nil {
 		// update messagePump state
 		select {
 		case t.channelUpdateChan <- 1:

@@ -669,7 +669,7 @@ func (p *protocolV2) SUB(client *clientV2, params [][]byte) ([]byte, error) {
 				fmt.Sprintf("SUB create channel %s:%s failed. nsqd is draining",
 					topicName, channelName))
 		}
-		channel, _ = topic.GetOrCreateChannel(channelName)
+		channel, err = topic.GetOrCreateChannel(channelName)
 		if err != nil {
 			// channel creation might be blocked because of draining
 			return nil, protocol.NewFatalClientErr(nil, "E_TOPIC_DRAINING",
