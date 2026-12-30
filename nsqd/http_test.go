@@ -174,6 +174,54 @@ func TestHTTPmpubBinary(t *testing.T) {
 	test.Equal(t, int64(5), topic.Depth())
 }
 
+func TestHTTPmpubBinaryChunkedMaxBodySize(t *testing.T) {
+	topicName := "test_http_mpub_bin_chunked" + strconv.Itoa(int(time.Now().Unix()))
+
+	mpub := make([][]byte, 5)
+	for i := range mpub {
+		mpub[i] = make([]byte, 100)
+	}
+	cmd, _ := nsq.MultiPublish(topicName, mpub)
+	bodySize := int64(len(cmd.Body))
+
+	tests := []struct {
+		name        string
+		maxBodySize int64
+		code        int
+		body        string
+		depth       int64
+	}{
+		{"at limit", bodySize, 200, "OK", 5},
+		{"last byte over limit", bodySize - 1, 413, `{"message":"BODY_TOO_BIG"}`, 0},
+		{"messages over limit", bodySize / 2, 413, `{"message":"BODY_TOO_BIG"}`, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := NewOptions()
+			opts.Logger = test.NewTestLogger(t)
+			opts.MaxBodySize = tt.maxBodySize
+			_, httpAddr, nsqd := mustStartNSQD(opts)
+			defer func() { _ = os.RemoveAll(opts.DataPath) }()
+			defer nsqd.Exit()
+
+			topic := nsqd.GetTopic(topicName)
+
+			// hide the concrete reader type so that the length is unknown
+			// and the client sends a chunked request
+			chunked := struct{ io.Reader }{bytes.NewReader(cmd.Body)}
+
+			url := fmt.Sprintf("http://%s/mpub?topic=%s&binary=true", httpAddr, topicName)
+			resp, err := http.Post(url, "application/octet-stream", chunked)
+			test.Nil(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			body, _ := io.ReadAll(resp.Body)
+			test.Equal(t, tt.code, resp.StatusCode)
+			test.Equal(t, tt.body, string(body))
+			test.Equal(t, tt.depth, topic.Depth())
+		})
+	}
+}
+
 func TestHTTPmpubForNonNormalizedBinaryParam(t *testing.T) {
 	opts := NewOptions()
 	opts.Logger = test.NewTestLogger(t)
