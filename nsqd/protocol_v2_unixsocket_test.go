@@ -753,14 +753,27 @@ func TestUnixSocketOutputBufferingValidity(t *testing.T) {
 		"output_buffer_size":    512 * 1024,
 		"output_buffer_timeout": 1000,
 	}, frameTypeResponse)
+	conn, err = mustUnixSocketConnectNSQD(addr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
 	identify(t, conn, map[string]interface{}{
 		"output_buffer_size":    -1,
 		"output_buffer_timeout": -1,
 	}, frameTypeResponse)
+	conn, err = mustUnixSocketConnectNSQD(addr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
 	identify(t, conn, map[string]interface{}{
 		"output_buffer_size":    0,
 		"output_buffer_timeout": 0,
 	}, frameTypeResponse)
+
+	conn, err = mustUnixSocketConnectNSQD(addr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
 	data := identify(t, conn, map[string]interface{}{
 		"output_buffer_size":    512*1024 + 1,
 		"output_buffer_timeout": 0,

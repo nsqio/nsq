@@ -169,6 +169,7 @@ type clientV2 struct {
 	MsgTimeout time.Duration
 
 	State          int32
+	identified     int32
 	ConnectTime    time.Time
 	Channel        *Channel
 	ReadyStateChan chan int
