@@ -15,6 +15,9 @@ import (
 	"github.com/nsqio/nsq/internal/lg"
 )
 
+// how often to sync after termination, while waiting for in-flight messages
+const drainSyncInterval = 100 * time.Millisecond
+
 type FileLogger struct {
 	logf     lg.AppLogFunc
 	opts     *Options
@@ -86,6 +89,8 @@ func (f *FileLogger) router() {
 	ticker := time.NewTicker(f.opts.SyncInterval)
 	closeFile := false
 	exit := false
+	termChan := f.termChan
+	var drainChan <-chan time.Time
 
 	for {
 		select {
@@ -93,9 +98,17 @@ func (f *FileLogger) router() {
 			sync = true
 			closeFile = true
 			exit = true
-		case <-f.termChan:
+		case <-termChan:
+			termChan = nil // closed, so it would always be ready
 			ticker.Stop()
 			f.consumer.Stop()
+			// StopChan is closed once all in-flight messages are finished,
+			// so keep syncing until then
+			drainTicker := time.NewTicker(drainSyncInterval)
+			defer drainTicker.Stop()
+			drainChan = drainTicker.C
+			sync = true
+		case <-drainChan:
 			sync = true
 		case <-f.hupChan:
 			sync = true
