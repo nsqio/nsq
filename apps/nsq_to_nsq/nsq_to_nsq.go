@@ -120,7 +120,7 @@ func (ph *PublishHandler) responder() {
 	}
 }
 
-func (ph *PublishHandler) shouldPassMessage(js map[string]interface{}) (bool, bool) {
+func (ph *PublishHandler) shouldPassMessage(js map[string]json.RawMessage) (bool, bool) {
 	pass := true
 	backoff := false
 
@@ -136,7 +136,7 @@ func (ph *PublishHandler) shouldPassMessage(js map[string]interface{}) (bool, bo
 		ph.requireJSONValueParsed = true
 	}
 
-	v, ok := js[*requireJSONField]
+	rawValue, ok := js[*requireJSONField]
 	if !ok {
 		pass = false
 		if *requireJSONValue != "" {
@@ -144,6 +144,11 @@ func (ph *PublishHandler) shouldPassMessage(js map[string]interface{}) (bool, bo
 			backoff = true
 		}
 	} else if *requireJSONValue != "" {
+		var v interface{}
+		if err := json.Unmarshal(rawValue, &v); err != nil {
+			log.Printf("ERROR: Unable to decode json value: %s", rawValue)
+			return false, backoff
+		}
 		// if command-line argument can't convert to float, then it can't match a number
 		// if it can, also integers (up to 2^53 or so) can be compared as float64
 		if s, ok := v.(string); ok {
@@ -165,29 +170,18 @@ func (ph *PublishHandler) shouldPassMessage(js map[string]interface{}) (bool, bo
 	return pass, backoff
 }
 
-func filterMessage(js map[string]interface{}, rawMsg []byte) ([]byte, error) {
+func filterMessage(js map[string]json.RawMessage, rawMsg []byte) ([]byte, error) {
 	if len(whitelistJSONFields) == 0 {
 		// no change
 		return rawMsg, nil
 	}
 
-	newMsg := make(map[string]interface{}, len(whitelistJSONFields))
+	newMsg := make(map[string]json.RawMessage, len(whitelistJSONFields))
 
 	for _, key := range whitelistJSONFields {
 		value, ok := js[key]
 		if ok {
-			// avoid printing int as float (go 1.0)
-			switch tvalue := value.(type) {
-			case float64:
-				ivalue := int64(tvalue)
-				if float64(ivalue) == tvalue {
-					newMsg[key] = ivalue
-				} else {
-					newMsg[key] = tvalue
-				}
-			default:
-				newMsg[key] = value
-			}
+			newMsg[key] = value
 		}
 	}
 
@@ -207,7 +201,8 @@ func (ph *PublishHandler) HandleMessage(m *nsq.Message, destinationTopic string)
 	msgBody := m.Body
 
 	if *requireJSONField != "" || len(whitelistJSONFields) > 0 {
-		var js map[string]interface{}
+		// keep the values as they are, decoding numbers to float64 would round large integers
+		var js map[string]json.RawMessage
 		err = json.Unmarshal(msgBody, &js)
 		if err != nil {
 			log.Printf("ERROR: Unable to decode json: %s", msgBody)
