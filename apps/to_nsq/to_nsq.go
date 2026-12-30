@@ -128,7 +128,8 @@ func main() {
 func readAndPublish(r *bufio.Reader, delim byte, producers map[string]*nsq.Producer) error {
 	line, readErr := r.ReadBytes(delim)
 
-	if len(line) > 0 {
+	// ReadBytes only returns an error when line does not end in delim
+	if readErr == nil {
 		// trim the delimiter
 		line = line[:len(line)-1]
 	}

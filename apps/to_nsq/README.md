@@ -29,5 +29,5 @@ $ cat source.txt | to_nsq -topic="topic" -nsqd-tcp-address="127.0.0.1:4150"
 Publish three messages, in one go:
 
 ```bash
-$ echo "one,two,three" | to_nsq -delimiter="," -topic="topic" -nsqd-tcp-address="127.0.0.1:4150"
+$ echo -n "one,two,three" | to_nsq -delimiter="," -topic="topic" -nsqd-tcp-address="127.0.0.1:4150"
 ```
