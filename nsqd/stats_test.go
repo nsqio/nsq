@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/golang/snappy"
+	"github.com/nsqio/go-nsq"
 	"github.com/nsqio/nsq/internal/http_api"
 	"github.com/nsqio/nsq/internal/test"
 )
@@ -65,6 +66,83 @@ func TestStats(t *testing.T) {
 	t.Logf("stats: %+v", stats)
 
 	test.Equal(t, 0, len(stats))
+}
+
+func TestStatsMultiTopicPubCounts(t *testing.T) {
+	// clientV2.Stats must return an entry for every topic a client published
+	// to. Before the fix a spurious break in the loop caused only the first
+	// entry to be returned.
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	tcpAddr, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	conn, err := mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
+	client := newClientV2(0, conn, nsqd)
+	client.PublishedMessage("topic-a", 3)
+	client.PublishedMessage("topic-b", 7)
+	client.PublishedMessage("topic-a", 1) // cumulative: topic-a = 4
+
+	// Empty topicName means "all topics".
+	stats := client.Stats("").(ClientV2Stats)
+	countByTopic := make(map[string]uint64, len(stats.PubCounts))
+	for _, pc := range stats.PubCounts {
+		countByTopic[pc.Topic] += pc.Count
+	}
+
+	test.Equal(t, uint64(4), countByTopic["topic-a"])
+	test.Equal(t, uint64(7), countByTopic["topic-b"])
+}
+
+func TestStatsChannelClientPubCounts(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	tcpAddr, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	conn, err := mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
+	identify(t, conn, nil, frameTypeResponse)
+
+	_, err = nsq.Publish("topic-a", []byte("a")).WriteTo(conn)
+	test.Nil(t, err)
+	readValidate(t, conn, frameTypeResponse, "OK")
+	_, err = nsq.Publish("topic-b", []byte("b")).WriteTo(conn)
+	test.Nil(t, err)
+	readValidate(t, conn, frameTypeResponse, "OK")
+
+	sub(t, conn, "topic-a", "ch")
+
+	for _, filter := range []string{"", "topic-a"} {
+		topics := nsqd.GetStats(filter, "ch", true).Topics
+		test.Equal(t, 1, len(topics))
+		if len(topics) != 1 {
+			continue
+		}
+		test.Equal(t, "topic-a", topics[0].TopicName)
+		test.Equal(t, 1, len(topics[0].Channels))
+		if len(topics[0].Channels) != 1 {
+			continue
+		}
+		clients := topics[0].Channels[0].Clients
+		test.Equal(t, 1, len(clients))
+		if len(clients) != 1 {
+			continue
+		}
+		stats := clients[0].(ClientV2Stats)
+		test.Equal(t, 1, len(stats.PubCounts))
+		if len(stats.PubCounts) == 1 {
+			test.Equal(t, "topic-a", stats.PubCounts[0].Topic)
+			test.Equal(t, uint64(1), stats.PubCounts[0].Count)
+		}
+	}
 }
 
 func TestClientAttributes(t *testing.T) {

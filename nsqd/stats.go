@@ -157,7 +157,7 @@ func (n *NSQD) GetStats(topic string, channel string, includeClients bool) Stats
 			if includeClients {
 				clients = make([]ClientStats, 0, len(c.clients))
 				for _, client := range c.clients {
-					clients = append(clients, client.Stats(topic))
+					clients = append(clients, client.Stats(t.name))
 				}
 			}
 			clientCount = len(c.clients)
