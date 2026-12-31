@@ -397,6 +397,10 @@ func (p *protocolV2) IDENTIFY(client *clientV2, params [][]byte) ([]byte, error)
 		return nil, protocol.NewFatalClientErr(nil, "E_INVALID", "cannot IDENTIFY in current state")
 	}
 
+	if !atomic.CompareAndSwapInt32(&client.identified, 0, 1) {
+		return nil, protocol.NewFatalClientErr(nil, "E_INVALID", "IDENTIFY already sent")
+	}
+
 	bodyLen, err := readLen(client.Reader, client.lenSlice)
 	if err != nil {
 		return nil, protocol.NewFatalClientErr(err, "E_BAD_BODY", "IDENTIFY failed to read body size")

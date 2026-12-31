@@ -891,14 +891,27 @@ func TestOutputBufferingValidity(t *testing.T) {
 		"output_buffer_size":    512 * 1024,
 		"output_buffer_timeout": 1000,
 	}, frameTypeResponse)
+	conn, err = mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
 	identify(t, conn, map[string]interface{}{
 		"output_buffer_size":    -1,
 		"output_buffer_timeout": -1,
 	}, frameTypeResponse)
+	conn, err = mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
 	identify(t, conn, map[string]interface{}{
 		"output_buffer_size":    0,
 		"output_buffer_timeout": 0,
 	}, frameTypeResponse)
+
+	conn, err = mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
 	data := identify(t, conn, map[string]interface{}{
 		"output_buffer_size":    512*1024 + 1,
 		"output_buffer_timeout": 0,
@@ -914,6 +927,23 @@ func TestOutputBufferingValidity(t *testing.T) {
 		"output_buffer_timeout": 1001,
 	}, frameTypeError)
 	test.Equal(t, "E_BAD_BODY IDENTIFY output buffer timeout (1001) is invalid", string(data))
+}
+
+func TestIdentifyTwice(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	opts.LogLevel = LOG_DEBUG
+	tcpAddr, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	conn, err := mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn.Close() }()
+
+	identify(t, conn, nil, frameTypeResponse)
+	data := identify(t, conn, nil, frameTypeError)
+	test.Equal(t, "E_INVALID IDENTIFY already sent", string(data))
 }
 
 func TestTLS(t *testing.T) {
