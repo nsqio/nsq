@@ -385,8 +385,6 @@ func (t *Topic) exit(deleted bool) error {
 		t.Unlock()
 
 		// empty the queue (deletes the backend files, too)
-		t.Lock()
-		defer t.Unlock()
 		err := t.Empty()
 		if err != nil {
 			return err
