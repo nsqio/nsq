@@ -115,8 +115,8 @@ func TestTCPServerWaitsForHandlers(t *testing.T) {
 
 	// TCPServer must not return while a handler is still running
 	select {
-	case <-done:
-		t.Fatal("TCPServer returned before the in-flight handler completed")
+	case err := <-done:
+		t.Fatalf("TCPServer returned before the in-flight handler completed: %v", err)
 	case <-time.After(100 * time.Millisecond):
 	}
 
