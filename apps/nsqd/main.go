@@ -52,7 +52,7 @@ func (p *program) Init(env svc.Environment) error {
 	cfg.Validate()
 
 	options.Resolve(opts, flagSet, cfg)
-	applyBackwardCompatibility(opts, flagSet)
+	applyBackwardCompatibility(opts, flagSet, cfg)
 
 	nsqd, err := nsqd.New(opts)
 	if err != nil {
@@ -107,9 +107,15 @@ func logFatal(f string, args ...interface{}) {
 }
 
 // applyBackwardCompatibility applies backward compatibility rules to options after flag resolution
-func applyBackwardCompatibility(opts *nsqd.Options, flagSet *flag.FlagSet) {
+func applyBackwardCompatibility(opts *nsqd.Options, flagSet *flag.FlagSet, cfg config) {
 	// when max-defer-timeout was not explicitly set, refer to the max-req-timeout value
-	if flag := flagSet.Lookup("max-defer-timeout"); flag != nil && flag.Value.String() == flag.DefValue {
+	_, deferTimeoutSet := cfg["max_defer_timeout"]
+	flagSet.Visit(func(f *flag.Flag) {
+		if f.Name == "max-defer-timeout" {
+			deferTimeoutSet = true
+		}
+	})
+	if !deferTimeoutSet {
 		opts.MaxDeferTimeout = opts.MaxReqTimeout
 	}
 
