@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/nsqio/go-nsq"
@@ -23,6 +24,7 @@ type lookupPeer struct {
 	state           int32
 	connectCallback func(*lookupPeer)
 	maxBodySize     int64
+	infoLock        sync.RWMutex // protects Info
 	Info            peerInfo
 }
 
@@ -56,6 +58,18 @@ func (lp *lookupPeer) Connect() error {
 	}
 	lp.conn = conn
 	return nil
+}
+
+func (lp *lookupPeer) getInfo() peerInfo {
+	lp.infoLock.RLock()
+	defer lp.infoLock.RUnlock()
+	return lp.Info
+}
+
+func (lp *lookupPeer) setInfo(info peerInfo) {
+	lp.infoLock.Lock()
+	lp.Info = info
+	lp.infoLock.Unlock()
 }
 
 // String returns the specified address
