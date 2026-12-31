@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 	"syscall"
@@ -22,9 +23,11 @@ type program struct {
 }
 
 func main() {
+	setDefaultLogger(lg.FormatText, "[nsqd] ")
+
 	prg := &program{}
 	if err := svc.Run(prg, syscall.SIGINT, syscall.SIGTERM); err != nil {
-		logFatal("%s", err)
+		logFatal("failed to run service", "error", err)
 	}
 }
 
@@ -41,22 +44,26 @@ func (p *program) Init(env svc.Environment) error {
 		os.Exit(0)
 	}
 
+	// errors reading the config file use the format asked for on the command line
+	setDefaultLogger(flagSet.Lookup("log-format").Value.String(), flagSet.Lookup("log-prefix").Value.String())
+
 	var cfg config
 	configFile := flagSet.Lookup("config").Value.String()
 	if configFile != "" {
 		_, err := toml.DecodeFile(configFile, &cfg)
 		if err != nil {
-			logFatal("failed to load config file %s - %s", configFile, err)
+			logFatal("failed to load config file", "path", configFile, "error", err)
 		}
 	}
 	cfg.Validate()
 
 	options.Resolve(opts, flagSet, cfg)
+	opts.Logger = setDefaultLogger(opts.LogFormat, opts.LogPrefix)
 	applyBackwardCompatibility(opts, flagSet, cfg)
 
 	nsqd, err := nsqd.New(opts)
 	if err != nil {
-		logFatal("failed to instantiate nsqd - %s", err)
+		logFatal("failed to instantiate nsqd", "error", err)
 	}
 	p.nsqd = nsqd
 
@@ -66,18 +73,18 @@ func (p *program) Init(env svc.Environment) error {
 func (p *program) Start() error {
 	err := p.nsqd.LoadMetadata()
 	if err != nil {
-		logFatal("failed to load metadata - %s", err)
+		logFatal("failed to load metadata", "error", err)
 	}
 	err = p.nsqd.PersistMetadata()
 	if err != nil {
-		logFatal("failed to persist metadata - %s", err)
+		logFatal("failed to persist metadata", "error", err)
 	}
 
 	go func() {
 		err := p.nsqd.Main()
 		if err != nil {
 			if stopErr := p.Stop(); stopErr != nil {
-				logFatal("failed to stop nsqd - %s", stopErr)
+				logFatal("failed to stop nsqd", "error", stopErr)
 			}
 			os.Exit(1)
 		}
@@ -102,8 +109,18 @@ func (p *program) Context() context.Context {
 	return p.nsqd.Context()
 }
 
-func logFatal(f string, args ...interface{}) {
-	lg.LogFatal("[nsqd] ", f, args...)
+// setDefaultLogger configures the logger used by this process
+func setDefaultLogger(format string, prefix string) *slog.Logger {
+	// opts.LogLevel is applied by nsqd, as it can change at runtime
+	logger, err := lg.SetDefault(format, prefix, slog.LevelDebug)
+	if err != nil {
+		logFatal("failed to configure logging", "error", err)
+	}
+	return logger
+}
+
+func logFatal(msg string, args ...any) {
+	lg.Fatal(slog.Default(), msg, args...)
 }
 
 // applyBackwardCompatibility applies backward compatibility rules to options after flag resolution

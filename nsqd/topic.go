@@ -2,13 +2,13 @@ package nsqd
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/nsqio/go-diskqueue"
-	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/quantile"
 	"github.com/nsqio/nsq/internal/util"
 )
@@ -38,7 +38,8 @@ type Topic struct {
 	paused    int32
 	pauseChan chan int
 
-	nsqd *NSQD
+	nsqd   *NSQD
+	logger *slog.Logger
 }
 
 // Topic constructor
@@ -51,6 +52,7 @@ func NewTopic(topicName string, nsqd *NSQD, deleteCallback func(*Topic)) *Topic 
 		exitChan:          make(chan int),
 		channelUpdateChan: make(chan int),
 		nsqd:              nsqd,
+		logger:            nsqd.logger.With("topic", topicName),
 		paused:            0,
 		pauseChan:         make(chan int),
 		deleteCallback:    deleteCallback,
@@ -60,10 +62,6 @@ func NewTopic(topicName string, nsqd *NSQD, deleteCallback func(*Topic)) *Topic 
 		t.ephemeral = true
 		t.backend = newDummyBackendQueue()
 	} else {
-		dqLogf := func(level diskqueue.LogLevel, f string, args ...interface{}) {
-			opts := nsqd.getOpts()
-			lg.Logf(opts.Logger, opts.LogLevel, lg.LogLevel(level), f, args...)
-		}
 		t.backend = diskqueue.New(
 			topicName,
 			nsqd.getOpts().DataPath,
@@ -72,7 +70,7 @@ func NewTopic(topicName string, nsqd *NSQD, deleteCallback func(*Topic)) *Topic 
 			int32(nsqd.getOpts().MaxMsgSize)+minValidMsgLength,
 			nsqd.getOpts().SyncEvery,
 			nsqd.getOpts().SyncTimeout,
-			dqLogf,
+			diskQueueLogFunc(t.logger),
 		)
 	}
 
@@ -123,7 +121,7 @@ func (t *Topic) getOrCreateChannel(channelName string) (*Channel, bool) {
 		}
 		channel = NewChannel(t.name, channelName, t.nsqd, deleteCallback)
 		t.channelMap[channelName] = channel
-		t.nsqd.logf(LOG_INFO, "TOPIC(%s): new channel(%s)", t.name, channel.name)
+		t.logger.Info("new channel", "channel", channel.name)
 		return channel, true
 	}
 	return channel, false
@@ -148,7 +146,7 @@ func (t *Topic) DeleteExistingChannel(channelName string) error {
 		return errors.New("channel does not exist")
 	}
 
-	t.nsqd.logf(LOG_INFO, "TOPIC(%s): deleting channel %s", t.name, channel.name)
+	t.logger.Info("deleting channel", "channel", channel.name)
 
 	// delete empties the channel before closing
 	// (so that we dont leave any messages around)
@@ -235,9 +233,7 @@ func (t *Topic) put(m *Message) error {
 	err := writeMessageToBackend(m, t.backend)
 	t.nsqd.SetHealth(err)
 	if err != nil {
-		t.nsqd.logf(LOG_ERROR,
-			"TOPIC(%s) ERROR: failed to write message to backend - %s",
-			t.name, err)
+		t.logger.Error("failed to write message to backend", "error", err)
 		return err
 	}
 	return nil
@@ -287,7 +283,7 @@ func (t *Topic) messagePump() {
 		case buf = <-backendChan:
 			msg, err = decodeMessage(buf)
 			if err != nil {
-				t.nsqd.logf(LOG_ERROR, "failed to decode message - %s", err)
+				t.logger.Error("failed to decode message", "error", err)
 				continue
 			}
 		case <-t.channelUpdateChan:
@@ -335,15 +331,14 @@ func (t *Topic) messagePump() {
 			}
 			err := channel.PutMessage(chanMsg)
 			if err != nil {
-				t.nsqd.logf(LOG_ERROR,
-					"TOPIC(%s) ERROR: failed to put msg(%s) to channel(%s) - %s",
-					t.name, msg.ID, channel.name, err)
+				t.logger.Error("failed to put message to channel",
+					"msg_id", string(msg.ID[:]), "channel", channel.name, "error", err)
 			}
 		}
 	}
 
 exit:
-	t.nsqd.logf(LOG_INFO, "TOPIC(%s): closing ... messagePump", t.name)
+	t.logger.Info("closing message pump")
 }
 
 // Delete empties the topic and all its channels and closes
@@ -362,13 +357,13 @@ func (t *Topic) exit(deleted bool) error {
 	}
 
 	if deleted {
-		t.nsqd.logf(LOG_INFO, "TOPIC(%s): deleting", t.name)
+		t.logger.Info("deleting topic")
 
 		// since we are explicitly deleting a topic (not just at system exit time)
 		// de-register this from the lookupd
 		t.nsqd.Notify(t, !t.ephemeral)
 	} else {
-		t.nsqd.logf(LOG_INFO, "TOPIC(%s): closing", t.name)
+		t.logger.Info("closing topic")
 	}
 
 	close(t.exitChan)
@@ -398,7 +393,7 @@ func (t *Topic) exit(deleted bool) error {
 		err := channel.Close()
 		if err != nil {
 			// we need to continue regardless of error to close all the channels
-			t.nsqd.logf(LOG_ERROR, "channel(%s) close - %s", channel.name, err)
+			t.logger.Error("failed to close channel", "channel", channel.name, "error", err)
 		}
 	}
 	t.RUnlock()
@@ -426,9 +421,7 @@ finish:
 
 func (t *Topic) flush() error {
 	if len(t.memoryMsgChan) > 0 {
-		t.nsqd.logf(LOG_INFO,
-			"TOPIC(%s): flushing %d memory messages to backend",
-			t.name, len(t.memoryMsgChan))
+		t.logger.Info("flushing memory messages to backend", "messages", len(t.memoryMsgChan))
 	}
 
 	for {
@@ -436,8 +429,7 @@ func (t *Topic) flush() error {
 		case msg := <-t.memoryMsgChan:
 			err := writeMessageToBackend(msg, t.backend)
 			if err != nil {
-				t.nsqd.logf(LOG_ERROR,
-					"ERROR: failed to write message to backend - %s", err)
+				t.logger.Error("failed to write message to backend", "error", err)
 			}
 		default:
 			goto finish
@@ -505,7 +497,7 @@ func (t *Topic) GenerateID() MessageID {
 			return id.Hex()
 		}
 		if i%10000 == 0 {
-			t.nsqd.logf(LOG_ERROR, "TOPIC(%s): failed to create guid - %s", t.name, err)
+			t.logger.Error("failed to create guid", "error", err)
 		}
 		time.Sleep(time.Millisecond)
 		i++

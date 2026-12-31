@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"hash/crc32"
 	"io"
-	"log"
+	"log/slog"
 	"os"
 	"time"
 
@@ -17,7 +17,8 @@ type Options struct {
 	ID        int64       `flag:"node-id" cfg:"id"`
 	LogLevel  lg.LogLevel `flag:"log-level"`
 	LogPrefix string      `flag:"log-prefix"`
-	Logger    Logger
+	LogFormat string      `flag:"log-format"`
+	Logger    *slog.Logger
 
 	TCPAddress               string        `flag:"tcp-address"`
 	HTTPAddress              string        `flag:"http-address"`
@@ -115,18 +116,19 @@ func (o Options) HasExperiment(e Experiment) bool {
 func NewOptions() *Options {
 	hostname, err := os.Hostname()
 	if err != nil {
-		log.Fatal(err)
+		lg.Fatal(slog.Default(), "failed to generate default node ID", "error", err)
 	}
 
 	h := md5.New()
 	if _, err := io.WriteString(h, hostname); err != nil {
-		log.Fatal(err)
+		lg.Fatal(slog.Default(), "failed to generate default node ID", "error", err)
 	}
 	defaultID := int64(crc32.ChecksumIEEE(h.Sum(nil)) % 1024)
 
 	return &Options{
 		ID:        defaultID,
 		LogPrefix: "[nsqd] ",
+		LogFormat: lg.FormatText,
 		LogLevel:  lg.INFO,
 
 		TCPAddress:        "0.0.0.0:4150",

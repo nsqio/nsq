@@ -85,7 +85,7 @@ func (cfg config) Validate() {
 		if err == nil {
 			cfg["tls_required"] = t.String()
 		} else {
-			logFatal("failed parsing tls_required %+v", v)
+			logFatal("failed parsing tls_required", "value", v)
 		}
 	}
 	if v, exists := cfg["tls_min_version"]; exists {
@@ -99,7 +99,7 @@ func (cfg config) Validate() {
 				delete(cfg, "tls_min_version")
 			}
 		} else {
-			logFatal("failed parsing tls_min_version %+v", v)
+			logFatal("failed parsing tls_min_version", "value", v)
 		}
 	}
 	if v, exists := cfg["log_level"]; exists {
@@ -108,7 +108,7 @@ func (cfg config) Validate() {
 		if err == nil {
 			cfg["log_level"] = t
 		} else {
-			logFatal("failed parsing log_level %+v", v)
+			logFatal("failed parsing log_level", "value", v)
 		}
 	}
 }
@@ -123,6 +123,7 @@ func nsqdFlagSet(opts *nsqd.Options) *flag.FlagSet {
 	logLevel := opts.LogLevel
 	flagSet.Var(&logLevel, "log-level", "set log verbosity: debug, info, warn, error, or fatal")
 	flagSet.String("log-prefix", "[nsqd] ", "log message prefix")
+	flagSet.String("log-format", opts.LogFormat, "log output format: text or json")
 	flagSet.Bool("verbose", false, "[deprecated] has no effect, use --log-level")
 
 	flagSet.Int64("node-id", opts.ID, "unique part for message IDs, (int) in range [0,1024) (default is hash of hostname)")

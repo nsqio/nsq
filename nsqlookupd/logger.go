@@ -4,8 +4,7 @@ import (
 	"github.com/nsqio/nsq/internal/lg"
 )
 
-type Logger lg.Logger
-
+// the values of Options.LogLevel
 const (
 	LOG_DEBUG = lg.DEBUG
 	LOG_INFO  = lg.INFO
@@ -13,7 +12,3 @@ const (
 	LOG_ERROR = lg.ERROR
 	LOG_FATAL = lg.FATAL
 )
-
-func (n *NSQLookupd) logf(level lg.LogLevel, f string, args ...interface{}) {
-	lg.Logf(n.opts.Logger, n.opts.LogLevel, level, f, args...)
-}

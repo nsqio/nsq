@@ -3,28 +3,18 @@ package http_api
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
-
-	"github.com/nsqio/nsq/internal/lg"
 )
 
-type logWriter struct {
-	logf lg.AppLogFunc
-}
-
-func (l logWriter) Write(p []byte) (int, error) {
-	l.logf(lg.WARN, "%s", string(p))
-	return len(p), nil
-}
-
-func Serve(listener net.Listener, handler http.Handler, proto string, logf lg.AppLogFunc) error {
-	logf(lg.INFO, "%s: listening on %s", proto, listener.Addr())
+func Serve(listener net.Listener, handler http.Handler, proto string, logger *slog.Logger) error {
+	logger = logger.With("proto", proto, "addr", listener.Addr().String())
+	logger.Info("listening")
 
 	server := &http.Server{
 		Handler:  handler,
-		ErrorLog: log.New(logWriter{logf}, "", 0),
+		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	err := server.Serve(listener)
 	// theres no direct way to detect this error because it is not exposed
@@ -32,7 +22,7 @@ func Serve(listener net.Listener, handler http.Handler, proto string, logf lg.Ap
 		return fmt.Errorf("http.Serve() error - %s", err)
 	}
 
-	logf(lg.INFO, "%s: closing %s", proto, listener.Addr())
+	logger.Info("closing")
 
 	return nil
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"os"
 	"regexp"
 	"sync"
@@ -9,11 +10,10 @@ import (
 	"github.com/nsqio/go-nsq"
 	"github.com/nsqio/nsq/internal/clusterinfo"
 	"github.com/nsqio/nsq/internal/http_api"
-	"github.com/nsqio/nsq/internal/lg"
 )
 
 type TopicDiscoverer struct {
-	logf     lg.AppLogFunc
+	logger   *slog.Logger
 	opts     *Options
 	ci       *clusterinfo.ClusterInfo
 	topics   map[string]*FileLogger
@@ -23,10 +23,10 @@ type TopicDiscoverer struct {
 	cfg      *nsq.Config
 }
 
-func newTopicDiscoverer(logf lg.AppLogFunc, opts *Options, cfg *nsq.Config, hupChan chan os.Signal, termChan chan os.Signal) *TopicDiscoverer {
+func newTopicDiscoverer(logger *slog.Logger, opts *Options, cfg *nsq.Config, hupChan chan os.Signal, termChan chan os.Signal) *TopicDiscoverer {
 	client := http_api.NewClient(nil, opts.HTTPClientConnectTimeout, opts.HTTPClientRequestTimeout)
 	return &TopicDiscoverer{
-		logf:     logf,
+		logger:   logger,
 		opts:     opts,
 		ci:       clusterinfo.New(nil, client),
 		topics:   make(map[string]*FileLogger),
@@ -43,13 +43,13 @@ func (t *TopicDiscoverer) updateTopics(topics []string) {
 		}
 
 		if !t.isTopicAllowed(topic) {
-			t.logf(lg.WARN, "skipping topic %s (doesn't match pattern %s)", topic, t.opts.TopicPattern)
+			t.logger.Warn("skipping topic not matching pattern", "topic", topic, "pattern", t.opts.TopicPattern)
 			continue
 		}
 
-		fl, err := NewFileLogger(t.logf, t.opts, topic, t.cfg)
+		fl, err := NewFileLogger(t.logger, t.opts, topic, t.cfg)
 		if err != nil {
-			t.logf(lg.ERROR, "couldn't create logger for new topic %s: %s", topic, err)
+			t.logger.Error("failed to create file logger for topic", "topic", topic, "error", err)
 			continue
 		}
 		t.topics[topic] = fl
@@ -74,7 +74,7 @@ forloop:
 		case <-ticker:
 			newTopics, err := t.ci.GetLookupdTopics(t.opts.NSQLookupdHTTPAddrs)
 			if err != nil {
-				t.logf(lg.ERROR, "could not retrieve topic list: %s", err)
+				t.logger.Error("failed to retrieve topic list", "error", err)
 				continue
 			}
 			t.updateTopics(newTopics)

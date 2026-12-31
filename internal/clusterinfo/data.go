@@ -2,6 +2,7 @@ package clusterinfo
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/url"
 	"sort"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/blang/semver/v4"
 	"github.com/nsqio/nsq/internal/http_api"
-	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/stringy"
 )
 
@@ -35,20 +35,21 @@ func (l ErrList) Errors() []error {
 }
 
 type ClusterInfo struct {
-	log    lg.AppLogFunc
+	log    *slog.Logger
 	client *http_api.Client
 }
 
-func New(log lg.AppLogFunc, client *http_api.Client) *ClusterInfo {
+// New returns a ClusterInfo. log may be nil.
+func New(log *slog.Logger, client *http_api.Client) *ClusterInfo {
 	return &ClusterInfo{
 		log:    log,
 		client: client,
 	}
 }
 
-func (c *ClusterInfo) logf(f string, args ...interface{}) {
+func (c *ClusterInfo) logQuery(service string, endpoint string) {
 	if c.log != nil {
-		c.log(lg.INFO, f, args...)
+		c.log.Info("querying "+service, "endpoint", endpoint)
 	}
 }
 
@@ -86,7 +87,7 @@ func (c *ClusterInfo) GetLookupdTopics(lookupdHTTPAddrs []string) ([]string, err
 			defer wg.Done()
 
 			endpoint := fmt.Sprintf("http://%s/topics", addr)
-			c.logf("CI: querying nsqlookupd %s", endpoint)
+			c.logQuery("nsqlookupd", endpoint)
 
 			var resp respType
 			err := c.client.GETV1(endpoint, &resp)
@@ -135,7 +136,7 @@ func (c *ClusterInfo) GetLookupdTopicChannels(topic string, lookupdHTTPAddrs []s
 			defer wg.Done()
 
 			endpoint := fmt.Sprintf("http://%s/channels?topic=%s", addr, url.QueryEscape(topic))
-			c.logf("CI: querying nsqlookupd %s", endpoint)
+			c.logQuery("nsqlookupd", endpoint)
 
 			var resp respType
 			err := c.client.GETV1(endpoint, &resp)
@@ -186,7 +187,7 @@ func (c *ClusterInfo) GetLookupdProducers(lookupdHTTPAddrs []string) (Producers,
 			defer wg.Done()
 
 			endpoint := fmt.Sprintf("http://%s/nodes", addr)
-			c.logf("CI: querying nsqlookupd %s", endpoint)
+			c.logQuery("nsqlookupd", endpoint)
 
 			var resp respType
 			err := c.client.GETV1(endpoint, &resp)
@@ -253,7 +254,7 @@ func (c *ClusterInfo) GetLookupdTopicProducers(topic string, lookupdHTTPAddrs []
 			defer wg.Done()
 
 			endpoint := fmt.Sprintf("http://%s/lookup?topic=%s", addr, url.QueryEscape(topic))
-			c.logf("CI: querying nsqlookupd %s", endpoint)
+			c.logQuery("nsqlookupd", endpoint)
 
 			var resp respType
 			err := c.client.GETV1(endpoint, &resp)
@@ -307,7 +308,7 @@ func (c *ClusterInfo) GetNSQDTopics(nsqdHTTPAddrs []string) ([]string, error) {
 			defer wg.Done()
 
 			endpoint := fmt.Sprintf("http://%s/stats?format=json", addr)
-			c.logf("CI: querying nsqd %s", endpoint)
+			c.logQuery("nsqd", endpoint)
 
 			var resp respType
 			err := c.client.GETV1(endpoint, &resp)
@@ -368,7 +369,7 @@ func (c *ClusterInfo) GetNSQDProducers(nsqdHTTPAddrs []string) (Producers, error
 			defer wg.Done()
 
 			endpoint := fmt.Sprintf("http://%s/info", addr)
-			c.logf("CI: querying nsqd %s", endpoint)
+			c.logQuery("nsqd", endpoint)
 
 			var infoResp infoRespType
 			err := c.client.GETV1(endpoint, &infoResp)
@@ -380,7 +381,7 @@ func (c *ClusterInfo) GetNSQDProducers(nsqdHTTPAddrs []string) (Producers, error
 			}
 
 			endpoint = fmt.Sprintf("http://%s/stats?format=json&include_clients=false", addr)
-			c.logf("CI: querying nsqd %s", endpoint)
+			c.logQuery("nsqd", endpoint)
 
 			var statsResp statsRespType
 			err = c.client.GETV1(endpoint, &statsResp)
@@ -458,7 +459,7 @@ func (c *ClusterInfo) GetNSQDTopicProducers(topic string, nsqdHTTPAddrs []string
 
 			endpoint := fmt.Sprintf("http://%s/stats?format=json&topic=%s&include_clients=false",
 				addr, url.QueryEscape(topic))
-			c.logf("CI: querying nsqd %s", endpoint)
+			c.logQuery("nsqd", endpoint)
 
 			var statsResp statsRespType
 			err := c.client.GETV1(endpoint, &statsResp)
@@ -477,7 +478,7 @@ func (c *ClusterInfo) GetNSQDTopicProducers(topic string, nsqdHTTPAddrs []string
 			for _, t := range statsResp.Topics {
 				if t.Name == topic {
 					endpoint := fmt.Sprintf("http://%s/info", addr)
-					c.logf("CI: querying nsqd %s", endpoint)
+					c.logQuery("nsqd", endpoint)
 
 					var infoResp infoRespType
 					err := c.client.GETV1(endpoint, &infoResp)
@@ -573,7 +574,7 @@ func (c *ClusterInfo) GetNSQDStats(producers Producers,
 				endpoint += "&include_clients=false"
 			}
 
-			c.logf("CI: querying nsqd %s", endpoint)
+			c.logQuery("nsqd", endpoint)
 
 			var resp respType
 			err := c.client.GETV1(endpoint, &resp)
@@ -890,7 +891,7 @@ func (c *ClusterInfo) nsqlookupdPOST(addrs []string, uri string, qs string) erro
 	var errs []error
 	for _, addr := range addrs {
 		endpoint := fmt.Sprintf("http://%s/%s?%s", addr, uri, qs)
-		c.logf("CI: querying nsqlookupd %s", endpoint)
+		c.logQuery("nsqlookupd", endpoint)
 		err := c.client.POSTV1(endpoint, nil, nil)
 		if err != nil {
 			errs = append(errs, err)
@@ -906,7 +907,7 @@ func (c *ClusterInfo) producersPOST(pl Producers, uri string, qs string) error {
 	var errs []error
 	for _, p := range pl {
 		endpoint := fmt.Sprintf("http://%s/%s?%s", p.HTTPAddress(), uri, qs)
-		c.logf("CI: querying nsqd %s", endpoint)
+		c.logQuery("nsqd", endpoint)
 		err := c.client.POSTV1(endpoint, nil, nil)
 		if err != nil {
 			errs = append(errs, err)

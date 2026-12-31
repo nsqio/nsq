@@ -1,6 +1,9 @@
 ## log verbosity level: debug, info, warn, error, or fatal
 log_level = "info"
 
+## log output format: text or json
+# log_format = "text"
+
 ## unique identifier (int) for this worker (will default to a hash of hostname)
 # id = 5150
 

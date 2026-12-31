@@ -41,6 +41,7 @@ func TestConfigFlagParsing(t *testing.T) {
 		t.Fatalf("%s", err)
 	}
 	cfg["log_level"] = "debug"
+	cfg["log_format"] = "json"
 	cfg.Validate()
 
 	options.Resolve(opts, flagSet, cfg)
@@ -54,6 +55,9 @@ func TestConfigFlagParsing(t *testing.T) {
 	}
 	if opts.LogLevel != lg.DEBUG {
 		t.Fatalf("log level: want debug, got %s", opts.LogLevel.String())
+	}
+	if opts.LogFormat != lg.FormatJSON {
+		t.Fatalf("log format: want json, got %s", opts.LogFormat)
 	}
 }
 

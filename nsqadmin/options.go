@@ -1,6 +1,7 @@
 package nsqadmin
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/nsqio/nsq/internal/lg"
@@ -9,7 +10,8 @@ import (
 type Options struct {
 	LogLevel  lg.LogLevel `flag:"log-level"`
 	LogPrefix string      `flag:"log-prefix"`
-	Logger    Logger
+	LogFormat string      `flag:"log-format"`
+	Logger    *slog.Logger
 
 	HTTPAddress string `flag:"http-address"`
 	BasePath    string `flag:"base-path"`
@@ -47,6 +49,7 @@ type Options struct {
 func NewOptions() *Options {
 	return &Options{
 		LogPrefix:                "[nsqadmin] ",
+		LogFormat:                lg.FormatText,
 		LogLevel:                 lg.INFO,
 		HTTPAddress:              "0.0.0.0:4171",
 		BasePath:                 "/",

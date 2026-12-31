@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/julienschmidt/httprouter"
-	"github.com/nsqio/nsq/internal/lg"
 )
 
 type Decorator func(APIHandler) APIHandler
@@ -112,7 +112,7 @@ func Decorate(f APIHandler, ds ...Decorator) httprouter.Handle {
 	}
 }
 
-func Log(logf lg.AppLogFunc) Decorator {
+func Log(logger *slog.Logger) Decorator {
 	return func(f APIHandler) APIHandler {
 		return func(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 			start := time.Now()
@@ -122,34 +122,38 @@ func Log(logf lg.AppLogFunc) Decorator {
 			if e, ok := err.(Err); ok {
 				status = e.Code
 			}
-			logf(lg.INFO, "%d %s %s (%s) %s",
-				status, req.Method, req.URL.RequestURI(), req.RemoteAddr, elapsed)
+			logger.Info("http request",
+				"status", status,
+				"method", req.Method,
+				"uri", req.URL.RequestURI(),
+				"remote_addr", req.RemoteAddr,
+				"duration", elapsed)
 			return response, err
 		}
 	}
 }
 
-func LogPanicHandler(logf lg.AppLogFunc) func(w http.ResponseWriter, req *http.Request, p interface{}) {
+func LogPanicHandler(logger *slog.Logger) func(w http.ResponseWriter, req *http.Request, p interface{}) {
 	return func(w http.ResponseWriter, req *http.Request, p interface{}) {
-		logf(lg.ERROR, "panic in HTTP handler - %s", p)
+		logger.Error("panic in HTTP handler", "error", fmt.Sprint(p))
 		Decorate(func(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 			return nil, Err{500, "INTERNAL_ERROR"}
-		}, Log(logf), V1)(w, req, nil)
+		}, Log(logger), V1)(w, req, nil)
 	}
 }
 
-func LogNotFoundHandler(logf lg.AppLogFunc) http.Handler {
+func LogNotFoundHandler(logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		Decorate(func(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 			return nil, Err{404, "NOT_FOUND"}
-		}, Log(logf), V1)(w, req, nil)
+		}, Log(logger), V1)(w, req, nil)
 	})
 }
 
-func LogMethodNotAllowedHandler(logf lg.AppLogFunc) http.Handler {
+func LogMethodNotAllowedHandler(logger *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		Decorate(func(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 			return nil, Err{405, "METHOD_NOT_ALLOWED"}
-		}, Log(logf), V1)(w, req, nil)
+		}, Log(logger), V1)(w, req, nil)
 	})
 }

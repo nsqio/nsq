@@ -5,6 +5,7 @@ package nsqd
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,16 +16,16 @@ import (
 	"github.com/nsqio/nsq/internal/test"
 )
 
+// logBuffer is an io.Writer which can be read while loggers write to it
 type logBuffer struct {
 	sync.Mutex
 	buf bytes.Buffer
 }
 
-func (b *logBuffer) Output(maxdepth int, s string) error {
+func (b *logBuffer) Write(p []byte) (int, error) {
 	b.Lock()
 	defer b.Unlock()
-	b.buf.WriteString(s + "\n")
-	return nil
+	return b.buf.Write(p)
 }
 
 func (b *logBuffer) String() string {
@@ -107,7 +108,7 @@ func snapshot(t *testing.T, dataPath string) string {
 func TestBackendQueueRollBehindConsumer(t *testing.T) {
 	var warnings logBuffer
 	opts := diskOnlyOptions(t)
-	opts.Logger = &warnings
+	opts.Logger = slog.New(slog.NewTextHandler(&warnings, nil))
 	opts.LogLevel = LOG_WARN
 	opts.MaxBytesPerFile = 100 // two messages per file
 	nsqd := startTestNSQD(t, opts)

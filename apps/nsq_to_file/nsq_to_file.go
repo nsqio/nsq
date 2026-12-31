@@ -5,7 +5,7 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -24,6 +24,7 @@ func flagSet() *flag.FlagSet {
 	fs.Bool("version", false, "print version string")
 	fs.String("log-level", "info", "set log verbosity: debug, info, warn, error, or fatal")
 	fs.String("log-prefix", "[nsq_to_file] ", "log message prefix")
+	fs.String("log-format", lg.FormatText, "log output format: text or json")
 
 	fs.String("channel", "nsq_to_file", "nsq channel")
 	fs.Int("max-in-flight", 200, "max number of messages to allow in flight")
@@ -61,23 +62,24 @@ func flagSet() *flag.FlagSet {
 func main() {
 	fs := flagSet()
 	if err := fs.Parse(os.Args[1:]); err != nil {
-		log.Fatal(err)
-	}
-
-	if args := fs.Args(); len(args) > 0 {
-		log.Fatalf("unknown arguments: %s", args)
+		fatal("failed to parse flags", "error", err)
 	}
 
 	opts := NewOptions()
 	options.Resolve(opts, fs, nil)
 
-	logger := log.New(os.Stderr, opts.LogPrefix, log.Ldate|log.Ltime|log.Lmicroseconds)
-	logLevel, err := lg.ParseLogLevel(opts.LogLevel)
+	// an invalid level is reported once there is a logger to report it with
+	logLevel, levelErr := lg.ParseLogLevel(opts.LogLevel)
+	logger, err := lg.SetDefault(opts.LogFormat, opts.LogPrefix, logLevel)
 	if err != nil {
-		log.Fatal("--log-level is invalid")
+		fatal("--log-format is invalid", "error", err)
 	}
-	logf := func(lvl lg.LogLevel, f string, args ...interface{}) {
-		lg.Logf(logger, logLevel, lvl, f, args...)
+	if levelErr != nil {
+		fatal("--log-level is invalid", "error", levelErr)
+	}
+
+	if args := fs.Args(); len(args) > 0 {
+		fatal("unknown arguments", "arguments", args)
 	}
 
 	if fs.Lookup("version").Value.(flag.Getter).Get().(bool) {
@@ -86,34 +88,34 @@ func main() {
 	}
 
 	if opts.Channel == "" {
-		log.Fatal("--channel is required")
+		fatal("--channel is required")
 	}
 
 	if opts.HTTPClientConnectTimeout <= 0 {
-		log.Fatal("--http-client-connect-timeout should be positive")
+		fatal("--http-client-connect-timeout should be positive")
 	}
 
 	if opts.HTTPClientRequestTimeout <= 0 {
-		log.Fatal("--http-client-request-timeout should be positive")
+		fatal("--http-client-request-timeout should be positive")
 	}
 
 	if len(opts.NSQDTCPAddrs) == 0 && len(opts.NSQLookupdHTTPAddrs) == 0 {
-		log.Fatal("--nsqd-tcp-address or --lookupd-http-address required.")
+		fatal("--nsqd-tcp-address or --lookupd-http-address required")
 	}
 	if len(opts.NSQDTCPAddrs) != 0 && len(opts.NSQLookupdHTTPAddrs) != 0 {
-		log.Fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
+		fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
 	}
 
 	if opts.GZIPLevel < 1 || opts.GZIPLevel > 9 {
-		log.Fatalf("invalid --gzip-level value (%d), should be 1-9", opts.GZIPLevel)
+		fatal("invalid --gzip-level value, should be 1-9", "value", opts.GZIPLevel)
 	}
 
 	if len(opts.Topics) == 0 && len(opts.TopicPattern) == 0 {
-		log.Fatal("--topic or --topic-pattern required")
+		fatal("--topic or --topic-pattern required")
 	}
 
 	if len(opts.Topics) == 0 && len(opts.NSQLookupdHTTPAddrs) == 0 {
-		log.Fatal("--lookupd-http-address must be specified when no --topic specified")
+		fatal("--lookupd-http-address must be specified when no --topic specified")
 	}
 
 	if opts.WorkDir == "" {
@@ -124,17 +126,22 @@ func main() {
 	cfgFlag := nsq.ConfigFlag{Config: cfg}
 	for _, opt := range opts.ConsumerOpts {
 		if err := cfgFlag.Set(opt); err != nil {
-			log.Fatal(err)
+			fatal("invalid --consumer-opt", "error", err)
 		}
 	}
 	cfg.UserAgent = fmt.Sprintf("nsq_to_file/%s go-nsq/%s", version.Binary, nsq.VERSION)
 	cfg.MaxInFlight = opts.MaxInFlight
+	cfg.Logger = logger
 
 	hupChan := make(chan os.Signal, 1)
 	termChan := make(chan os.Signal, 1)
 	signal.Notify(hupChan, syscall.SIGHUP)
 	signal.Notify(termChan, syscall.SIGINT, syscall.SIGTERM)
 
-	discoverer := newTopicDiscoverer(logf, opts, cfg, hupChan, termChan)
+	discoverer := newTopicDiscoverer(logger, opts, cfg, hupChan, termChan)
 	discoverer.run()
+}
+
+func fatal(msg string, args ...any) {
+	lg.Fatal(slog.Default(), msg, args...)
 }

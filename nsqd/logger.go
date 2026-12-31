@@ -1,11 +1,15 @@
 package nsqd
 
 import (
+	"context"
+	"fmt"
+	"log/slog"
+
+	"github.com/nsqio/go-diskqueue"
 	"github.com/nsqio/nsq/internal/lg"
 )
 
-type Logger lg.Logger
-
+// the values of Options.LogLevel
 const (
 	LOG_DEBUG = lg.DEBUG
 	LOG_INFO  = lg.INFO
@@ -14,7 +18,14 @@ const (
 	LOG_FATAL = lg.FATAL
 )
 
-func (n *NSQD) logf(level lg.LogLevel, f string, args ...interface{}) {
-	opts := n.getOpts()
-	lg.Logf(opts.Logger, opts.LogLevel, level, f, args...)
+// diskQueueLogFunc adapts logger to the printf style logging of go-diskqueue
+func diskQueueLogFunc(logger *slog.Logger) diskqueue.AppLogFunc {
+	return func(level diskqueue.LogLevel, f string, args ...interface{}) {
+		ctx := context.Background()
+		lvl := lg.LogLevel(level).Level()
+		if !logger.Enabled(ctx, lvl) {
+			return
+		}
+		logger.Log(ctx, lvl, fmt.Sprintf(f, args...))
+	}
 }

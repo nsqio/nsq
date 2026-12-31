@@ -8,7 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math/rand"
 	"net/http"
 	"net/url"
@@ -24,6 +24,7 @@ import (
 	"github.com/nsqio/go-nsq"
 	"github.com/nsqio/nsq/internal/app"
 	"github.com/nsqio/nsq/internal/http_api"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/version"
 )
 
@@ -173,6 +174,7 @@ func main() {
 	cfg := nsq.NewConfig()
 
 	flag.Var(&nsq.ConfigFlag{Config: cfg}, "consumer-opt", "option to passthrough to nsq.Consumer (may be given multiple times, http://godoc.org/github.com/nsqio/go-nsq#Config)")
+	setupLogging := lg.Flags(flag.CommandLine, "[nsq_to_http] ")
 	flag.Parse()
 
 	httpclient = &http.Client{Transport: http_api.NewDeadlineTransport(*httpConnectTimeout, *httpRequestTimeout), Timeout: *httpRequestTimeout}
@@ -182,44 +184,49 @@ func main() {
 		return
 	}
 
+	logger, err := setupLogging()
+	if err != nil {
+		fatal("--log-format is invalid", "error", err)
+	}
+
 	if len(customHeaders) > 0 {
 		var err error
 		validCustomHeaders, err = parseCustomHeaders(customHeaders)
 		if err != nil {
-			log.Fatal("--header value format should be 'key: value'")
+			fatal("--header value format should be 'key: value'")
 		}
 	}
 
 	if *topic == "" || *channel == "" {
-		log.Fatal("--topic and --channel are required")
+		fatal("--topic and --channel are required")
 	}
 
 	if *contentType != flag.Lookup("content-type").DefValue {
 		if len(postAddrs) == 0 {
-			log.Fatal("--content-type only used with --post")
+			fatal("--content-type only used with --post")
 		}
 		if len(*contentType) == 0 {
-			log.Fatal("--content-type requires a value when used")
+			fatal("--content-type requires a value when used")
 		}
 	}
 
 	if len(nsqdTCPAddrs) == 0 && len(lookupdHTTPAddrs) == 0 {
-		log.Fatal("--nsqd-tcp-address or --lookupd-http-address required")
+		fatal("--nsqd-tcp-address or --lookupd-http-address required")
 	}
 	if len(nsqdTCPAddrs) > 0 && len(lookupdHTTPAddrs) > 0 {
-		log.Fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
+		fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
 	}
 
 	if len(getAddrs) == 0 && len(postAddrs) == 0 {
-		log.Fatal("--get or --post required")
+		fatal("--get or --post required")
 	}
 	if len(getAddrs) > 0 && len(postAddrs) > 0 {
-		log.Fatal("use --get or --post not both")
+		fatal("use --get or --post not both")
 	}
 	if len(getAddrs) > 0 {
 		for _, get := range getAddrs {
 			if strings.Count(get, "%s") != 1 {
-				log.Fatal("invalid GET address - must be a printf string")
+				fatal("invalid GET address - must be a printf string")
 			}
 		}
 	}
@@ -232,7 +239,7 @@ func main() {
 	}
 
 	if *sample > 1.0 || *sample < 0.0 {
-		log.Fatal("ERROR: --sample must be between 0.0 and 1.0")
+		fatal("--sample must be between 0.0 and 1.0")
 	}
 
 	termChan := make(chan os.Signal, 1)
@@ -248,10 +255,11 @@ func main() {
 
 	cfg.UserAgent = fmt.Sprintf("nsq_to_http/%s go-nsq/%s", version.Binary, nsq.VERSION)
 	cfg.MaxInFlight = *maxInFlight
+	cfg.Logger = logger
 
 	consumer, err := nsq.NewConsumer(*topic, *channel, cfg)
 	if err != nil {
-		log.Fatal(err)
+		fatal("failed to create consumer", "error", err)
 	}
 
 	perAddressStatus := make(map[string]*timer_metrics.TimerMetrics)
@@ -282,12 +290,12 @@ func main() {
 
 	err = consumer.ConnectToNSQDs(nsqdTCPAddrs)
 	if err != nil {
-		log.Fatal(err)
+		fatal("failed to connect to nsqd", "error", err)
 	}
 
 	err = consumer.ConnectToNSQLookupds(lookupdHTTPAddrs)
 	if err != nil {
-		log.Fatal(err)
+		fatal("failed to connect to nsqlookupd", "error", err)
 	}
 
 	for {
@@ -316,4 +324,8 @@ func parseCustomHeaders(strs []string) (map[string]string, error) {
 
 	}
 	return parsedHeaders, nil
+}
+
+func fatal(msg string, args ...any) {
+	lg.Fatal(slog.Default(), msg, args...)
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +12,13 @@ import (
 	"time"
 
 	"github.com/nsqio/go-nsq"
-	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/test"
 	"github.com/nsqio/nsq/nsqd"
 )
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestReopenAfterCloseWithWorkDir(t *testing.T) {
 	opts := NewOptions()
@@ -22,7 +26,7 @@ func TestReopenAfterCloseWithWorkDir(t *testing.T) {
 	opts.OutputDir = t.TempDir()
 
 	f := &FileLogger{
-		logf:           func(lvl lg.LogLevel, format string, args ...interface{}) { t.Logf(format, args...) },
+		logger:         test.NewTestLogger(t),
 		opts:           opts,
 		topic:          "test",
 		filenameFormat: "test<REV>.log",
@@ -83,15 +87,16 @@ func TestFileLoggerTermBatchesSyncs(t *testing.T) {
 	}
 
 	var syncs int32
-	logf := func(lvl lg.LogLevel, f string, args ...interface{}) {
-		if strings.Contains(f, "syncing %d records") {
+	logger := slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+		if strings.Contains(string(p), "syncing records to disk") {
 			atomic.AddInt32(&syncs, 1)
 		}
-	}
+		return len(p), nil
+	}), nil))
 
 	cfg := nsq.NewConfig()
 	cfg.MaxInFlight = opts.MaxInFlight
-	fl, err := NewFileLogger(logf, opts, topicName, cfg)
+	fl, err := NewFileLogger(logger, opts, topicName, cfg)
 	test.Nil(t, err)
 
 	// wait for every message to be in flight before terminating

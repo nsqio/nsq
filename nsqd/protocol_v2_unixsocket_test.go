@@ -91,7 +91,7 @@ func TestUnixSocketBasicV2(t *testing.T) {
 	_, err = nsq.Ready(1).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, err := nsq.ReadResponse(conn)
+	resp, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	msgOut, _ := decodeMessage(data)
@@ -131,7 +131,7 @@ func TestUnixSocketMultipleConsumerV2(t *testing.T) {
 		test.Nil(t, err)
 
 		go func(c net.Conn) {
-			resp, err := nsq.ReadResponse(c)
+			resp, err := nsq.ReadResponse(c, math.MaxInt32)
 			test.Nil(t, err)
 			_, data, err := nsq.UnpackResponse(resp)
 			test.Nil(t, err)
@@ -179,7 +179,7 @@ func TestUnixSocketClientTimeout(t *testing.T) {
 		case <-timer:
 			t.Fatalf("test timed out")
 		default:
-			_, err := nsq.ReadResponse(conn)
+			_, err := nsq.ReadResponse(conn, math.MaxInt32)
 			if err != nil {
 				goto done
 			}
@@ -208,7 +208,7 @@ func TestUnixSocketClientHeartbeat(t *testing.T) {
 	_, err = nsq.Ready(1).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(conn)
+	resp, _ := nsq.ReadResponse(conn, math.MaxInt32)
 	_, data, _ := nsq.UnpackResponse(resp)
 	test.Equal(t, []byte("_heartbeat_"), data)
 
@@ -330,7 +330,7 @@ func TestUnixSocketPausing(t *testing.T) {
 	test.Nil(t, err)
 
 	// receive the first message via the client, finish it, and send new RDY
-	resp, _ := nsq.ReadResponse(conn)
+	resp, _ := nsq.ReadResponse(conn, math.MaxInt32)
 	_, data, _ := nsq.UnpackResponse(resp)
 	msg, _ = decodeMessage(data)
 	test.Equal(t, []byte("test body"), msg.Body)
@@ -369,7 +369,7 @@ func TestUnixSocketPausing(t *testing.T) {
 	err = topic.PutMessage(msg)
 	test.Nil(t, err)
 
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	_, data, _ = nsq.UnpackResponse(resp)
 	msg, _ = decodeMessage(data)
 	test.Equal(t, []byte("test body3"), msg.Body)
@@ -414,7 +414,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	// PUB that's valid
 	_, err = nsq.Publish(topicName, make([]byte, 95)).WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ := nsq.ReadResponse(conn)
+	resp, _ := nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -423,7 +423,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	// PUB that's invalid (too big)
 	_, err = nsq.Publish(topicName, make([]byte, 105)).WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
@@ -437,7 +437,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	// PUB thats empty
 	_, err = nsq.Publish(topicName, []byte{}).WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
@@ -456,7 +456,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	cmd, _ := nsq.MultiPublish(topicName, mpub)
 	_, err = cmd.WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -470,7 +470,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	cmd, _ = nsq.MultiPublish(topicName, mpub)
 	_, err = cmd.WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
@@ -490,7 +490,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	cmd, _ = nsq.MultiPublish(topicName, mpub)
 	_, err = cmd.WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
@@ -509,7 +509,7 @@ func TestUnixSocketSizeLimits(t *testing.T) {
 	cmd, _ = nsq.MultiPublish(topicName, mpub)
 	_, err = cmd.WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
@@ -536,7 +536,7 @@ func TestUnixSocketDPUB(t *testing.T) {
 	// valid
 	_, err = nsq.DeferredPublish(topicName, time.Second, make([]byte, 100)).WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ := nsq.ReadResponse(conn)
+	resp, _ := nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -554,7 +554,7 @@ func TestUnixSocketDPUB(t *testing.T) {
 	// duration out of range
 	_, err = nsq.DeferredPublish(topicName, opts.MaxDeferTimeout+100*time.Millisecond, make([]byte, 100)).WriteTo(conn)
 	test.Nil(t, err)
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
@@ -588,7 +588,7 @@ func TestUnixSocketTouch(t *testing.T) {
 	_, err = nsq.Ready(1).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, err := nsq.ReadResponse(conn)
+	resp, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	msgOut, _ := decodeMessage(data)
@@ -640,7 +640,7 @@ func TestUnixSocketMaxRdyCount(t *testing.T) {
 	_, err = nsq.Ready(int(opts.MaxRdyCount)).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, err := nsq.ReadResponse(conn)
+	resp, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	msgOut, _ := decodeMessage(data)
@@ -650,7 +650,7 @@ func TestUnixSocketMaxRdyCount(t *testing.T) {
 	_, err = nsq.Ready(int(opts.MaxRdyCount) + 1).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, err = nsq.ReadResponse(conn)
+	resp, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	test.Equal(t, int32(1), frameType)
@@ -671,13 +671,13 @@ func TestUnixSocketFatalError(t *testing.T) {
 	_, err = conn.Write([]byte("ASDF\n"))
 	test.Nil(t, err)
 
-	resp, err := nsq.ReadResponse(conn)
+	resp, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	test.Equal(t, int32(1), frameType)
 	test.Equal(t, "E_INVALID invalid command ASDF", string(data))
 
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.NotNil(t, err)
 }
 
@@ -723,7 +723,7 @@ func TestUnixSocketOutputBuffering(t *testing.T) {
 	_, err = nsq.Ready(10).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, err := nsq.ReadResponse(conn)
+	resp, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	end := time.Now()
 
@@ -823,7 +823,7 @@ func TestUnixSocketTLS(t *testing.T) {
 	err = tlsConn.Handshake()
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(tlsConn)
+	resp, _ := nsq.ReadResponse(tlsConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -872,7 +872,7 @@ func TestUnixSocketTLSRequired(t *testing.T) {
 	err = tlsConn.Handshake()
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(tlsConn)
+	resp, _ := nsq.ReadResponse(tlsConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -909,7 +909,7 @@ func TestUnixSocketTLSAuthRequire(t *testing.T) {
 		InsecureSkipVerify: true,
 	}
 	tlsConn := tls.Client(conn, tlsConfig)
-	_, err = nsq.ReadResponse(tlsConn)
+	_, err = nsq.ReadResponse(tlsConn, math.MaxInt32)
 	test.NotNil(t, err)
 
 	// With Unsigned Cert
@@ -937,7 +937,7 @@ func TestUnixSocketTLSAuthRequire(t *testing.T) {
 	err = tlsConn.Handshake()
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(tlsConn)
+	resp, _ := nsq.ReadResponse(tlsConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -976,7 +976,7 @@ func TestUnixSocketTLSAuthRequireVerify(t *testing.T) {
 		InsecureSkipVerify: true,
 	}
 	tlsConn := tls.Client(conn, tlsConfig)
-	_, err = nsq.ReadResponse(tlsConn)
+	_, err = nsq.ReadResponse(tlsConn, math.MaxInt32)
 	test.NotNil(t, err)
 
 	// with invalid cert
@@ -1000,7 +1000,7 @@ func TestUnixSocketTLSAuthRequireVerify(t *testing.T) {
 		InsecureSkipVerify: true,
 	}
 	tlsConn = tls.Client(conn, tlsConfig)
-	_, err = nsq.ReadResponse(tlsConn)
+	_, err = nsq.ReadResponse(tlsConn, math.MaxInt32)
 	test.NotNil(t, err)
 
 	// with valid cert
@@ -1027,7 +1027,7 @@ func TestUnixSocketTLSAuthRequireVerify(t *testing.T) {
 	err = tlsConn.Handshake()
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(tlsConn)
+	resp, _ := nsq.ReadResponse(tlsConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1058,7 +1058,7 @@ func TestUnixSocketDeflate(t *testing.T) {
 	test.Equal(t, true, r.Deflate)
 
 	compressConn := flate.NewReader(conn)
-	resp, _ := nsq.ReadResponse(compressConn)
+	resp, _ := nsq.ReadResponse(compressConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1089,7 +1089,7 @@ func TestUnixSocketSnappy(t *testing.T) {
 	test.Equal(t, true, r.Snappy)
 
 	compressConn := snappy.NewReader(conn)
-	resp, _ := nsq.ReadResponse(compressConn)
+	resp, _ := nsq.ReadResponse(compressConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1110,7 +1110,7 @@ func TestUnixSocketSnappy(t *testing.T) {
 	msg := NewMessage(topic.GenerateID(), msgBody)
 	_ = topic.PutMessage(msg)
 
-	resp, _ = nsq.ReadResponse(compressConn)
+	resp, _ = nsq.ReadResponse(compressConn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	msgOut, _ := decodeMessage(data)
 	test.Equal(t, frameTypeMessage, frameType)
@@ -1154,7 +1154,7 @@ func TestUnixSocketTLSDeflate(t *testing.T) {
 	err = tlsConn.Handshake()
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(tlsConn)
+	resp, _ := nsq.ReadResponse(tlsConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1162,7 +1162,7 @@ func TestUnixSocketTLSDeflate(t *testing.T) {
 
 	compressConn := flate.NewReader(tlsConn)
 
-	resp, _ = nsq.ReadResponse(compressConn)
+	resp, _ = nsq.ReadResponse(compressConn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1213,7 +1213,7 @@ func TestUnixSocketSampling(t *testing.T) {
 
 	go func() {
 		for {
-			_, err := nsq.ReadResponse(conn)
+			_, err := nsq.ReadResponse(conn, math.MaxInt32)
 			if err != nil {
 				return
 			}
@@ -1276,7 +1276,7 @@ func TestUnixSocketTLSSnappy(t *testing.T) {
 	err = tlsConn.Handshake()
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(tlsConn)
+	resp, _ := nsq.ReadResponse(tlsConn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1284,7 +1284,7 @@ func TestUnixSocketTLSSnappy(t *testing.T) {
 
 	compressConn := snappy.NewReader(tlsConn)
 
-	resp, _ = nsq.ReadResponse(compressConn)
+	resp, _ = nsq.ReadResponse(compressConn, math.MaxInt32)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeResponse, frameType)
@@ -1326,7 +1326,7 @@ func TestUnixSocketClientMsgTimeout(t *testing.T) {
 	_, err = nsq.Ready(1).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(conn)
+	resp, _ := nsq.ReadResponse(conn, math.MaxInt32)
 	_, data, _ := nsq.UnpackResponse(resp)
 	msgOut, _ := decodeMessage(data)
 	test.Equal(t, msg.ID, msgOut.ID)
@@ -1343,7 +1343,7 @@ func TestUnixSocketClientMsgTimeout(t *testing.T) {
 	_, err = nsq.Finish(nsq.MessageID(msgOut.ID)).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, _ = nsq.ReadResponse(conn)
+	resp, _ = nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	test.Equal(t, frameTypeError, frameType)
 	test.Equal(t, fmt.Sprintf("E_FIN_FAILED FIN %s failed ID not in flight", msgOut.ID),
@@ -1370,7 +1370,7 @@ func TestUnixSocketBadFin(t *testing.T) {
 	_, err = fin.WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, _ := nsq.ReadResponse(conn)
+	resp, _ := nsq.ReadResponse(conn, math.MaxInt32)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	test.Equal(t, frameTypeError, frameType)
 	test.Equal(t, "E_INVALID invalid message ID", string(data))
@@ -1402,7 +1402,7 @@ func TestUnixSocketReqTimeoutRange(t *testing.T) {
 	_, err = nsq.Ready(1).WriteTo(conn)
 	test.Nil(t, err)
 
-	resp, err := nsq.ReadResponse(conn)
+	resp, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ := nsq.UnpackResponse(resp)
 	msgOut, _ := decodeMessage(data)
@@ -1413,7 +1413,7 @@ func TestUnixSocketReqTimeoutRange(t *testing.T) {
 	test.Nil(t, err)
 
 	// It should be immediately available for another attempt
-	resp, err = nsq.ReadResponse(conn)
+	resp, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	frameType, data, _ = nsq.UnpackResponse(resp)
 	msgOut, _ = decodeMessage(data)
@@ -1537,7 +1537,7 @@ func benchmarkUnixSocketProtocolV2PubMultiTopic(b *testing.B, numTopics int) {
 			wg.Add(1)
 			go func() {
 				for i := 0; i < num; i++ {
-					resp, err := nsq.ReadResponse(rw)
+					resp, err := nsq.ReadResponse(rw, math.MaxInt32)
 					if err != nil {
 						panic(err.Error())
 					}
@@ -1623,7 +1623,7 @@ func benchmarkUnixSocketProtocolV2Pub(b *testing.B, size int) {
 			wg.Add(1)
 			go func() {
 				for i := 0; i < num; i++ {
-					resp, err := nsq.ReadResponse(rw)
+					resp, err := nsq.ReadResponse(rw, math.MaxInt32)
 					if err != nil {
 						panic(err.Error())
 					}
@@ -1724,7 +1724,7 @@ func subUnixSocketWorker(n int, workers int, addr net.Addr, topicName string, rd
 	}
 	num := n / workers
 	for i := 0; i < num; i++ {
-		resp, err := nsq.ReadResponse(rw)
+		resp, err := nsq.ReadResponse(rw, math.MaxInt32)
 		if err != nil {
 			panic(err.Error())
 		}

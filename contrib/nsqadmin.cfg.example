@@ -1,6 +1,9 @@
 ## log verbosity level: debug, info, warn, error, or fatal
 log_level = "info"
 
+## log output format: text or json
+# log_format = "text"
+
 ## log message prefix (default "[nsqadmin] ")
 # log_prefix = ""
 

@@ -16,7 +16,7 @@ func (cfg config) Validate() {
 		if err == nil {
 			cfg["log_level"] = t
 		} else {
-			logFatal("failed parsing log_level %+v", v)
+			logFatal("failed parsing log_level", "value", v)
 		}
 	}
 }

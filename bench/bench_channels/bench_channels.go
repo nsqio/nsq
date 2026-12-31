@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"math"
 	"net"
 	"sync"
 	"time"
@@ -71,16 +72,16 @@ func subWorker(n int, tcpAddr string,
 	if err != nil {
 		panic(err.Error())
 	}
-	_, err = nsq.ReadResponse(rw)
+	_, err = nsq.ReadResponse(rw, math.MaxInt32)
 	if err != nil {
 		panic(err.Error())
 	}
-	_, err = nsq.ReadResponse(rw)
+	_, err = nsq.ReadResponse(rw, math.MaxInt32)
 	if err != nil {
 		panic(err.Error())
 	}
 	for {
-		resp, err := nsq.ReadResponse(rw)
+		resp, err := nsq.ReadResponse(rw, math.MaxInt32)
 		if err != nil {
 			panic(err.Error())
 		}

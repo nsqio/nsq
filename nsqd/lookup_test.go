@@ -3,6 +3,7 @@ package nsqd
 import (
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"strings"
@@ -23,12 +24,12 @@ type registerFailLogger struct {
 	once   sync.Once
 }
 
-func (l *registerFailLogger) Output(_ int, s string) error {
-	l.t.Log(s)
-	if strings.Contains(s, l.match) {
+func (l *registerFailLogger) Write(p []byte) (int, error) {
+	l.t.Log(string(p))
+	if strings.Contains(string(p), l.match) {
 		l.once.Do(func() { close(l.failed) })
 	}
-	return nil
+	return len(p), nil
 }
 
 // lookupdProxy listens on 127.0.0.1:0 for the whole test. While target is
@@ -74,14 +75,14 @@ func TestLookupdRetryInitialConnect(t *testing.T) {
 	topicName := fmt.Sprintf("lookupretry%d", time.Now().UnixNano())
 	logger := &registerFailLogger{
 		t:      t,
-		match:  "REGISTER " + topicName + " - ",
+		match:  `command="REGISTER ` + topicName + `" error=`,
 		failed: make(chan struct{}),
 	}
 	proxy := newLookupdProxy(t)
 	defer proxy.Close()
 
 	opts := NewOptions()
-	opts.Logger = logger
+	opts.Logger = slog.New(slog.NewTextHandler(logger, nil))
 	opts.BroadcastAddress = "127.0.0.1"
 	opts.NSQLookupdTCPAddresses = []string{proxy.ln.Addr().String()}
 	_, _, nsqd := mustStartNSQD(opts)

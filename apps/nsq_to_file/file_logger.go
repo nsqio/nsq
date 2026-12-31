@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 const drainSyncInterval = 100 * time.Millisecond
 
 type FileLogger struct {
-	logf     lg.AppLogFunc
+	logger   *slog.Logger
 	opts     *Options
 	topic    string
 	consumer *nsq.Consumer
@@ -40,7 +41,7 @@ type FileLogger struct {
 	rev      uint
 }
 
-func NewFileLogger(logf lg.AppLogFunc, opts *Options, topic string, cfg *nsq.Config) (*FileLogger, error) {
+func NewFileLogger(logger *slog.Logger, opts *Options, topic string, cfg *nsq.Config) (*FileLogger, error) {
 	computedFilenameFormat, err := computeFilenameFormat(opts, topic)
 	if err != nil {
 		return nil, err
@@ -52,7 +53,7 @@ func NewFileLogger(logf lg.AppLogFunc, opts *Options, topic string, cfg *nsq.Con
 	}
 
 	f := &FileLogger{
-		logf:           logf,
+		logger:         logger.With("topic", topic, "channel", opts.Channel),
 		opts:           opts,
 		topic:          topic,
 		consumer:       consumer,
@@ -129,13 +130,11 @@ func (f *FileLogger) router() {
 			}
 			_, err := f.Write(m.Body)
 			if err != nil {
-				f.logf(lg.FATAL, "[%s/%s] writing message to disk: %s", f.topic, f.opts.Channel, err)
-				os.Exit(1)
+				lg.Fatal(f.logger, "failed to write message to disk", "error", err)
 			}
 			_, err = f.Write([]byte("\n"))
 			if err != nil {
-				f.logf(lg.FATAL, "[%s/%s] writing newline to disk: %s", f.topic, f.opts.Channel, err)
-				os.Exit(1)
+				lg.Fatal(f.logger, "failed to write newline to disk", "error", err)
 			}
 			output[pos] = m
 			pos++
@@ -146,11 +145,10 @@ func (f *FileLogger) router() {
 
 		if sync || f.consumer.IsStarved() {
 			if pos > 0 {
-				f.logf(lg.INFO, "[%s/%s] syncing %d records to disk", f.topic, f.opts.Channel, pos)
+				f.logger.Info("syncing records to disk", "records", pos)
 				err := f.Sync()
 				if err != nil {
-					f.logf(lg.FATAL, "[%s/%s] failed syncing messages: %s", f.topic, f.opts.Channel, err)
-					os.Exit(1)
+					lg.Fatal(f.logger, "failed to sync messages", "error", err)
 				}
 				for pos > 0 {
 					pos--
@@ -181,19 +179,16 @@ func (f *FileLogger) Close() {
 	if f.gzipWriter != nil {
 		err := f.gzipWriter.Close()
 		if err != nil {
-			f.logf(lg.FATAL, "[%s/%s] failed to close GZIP writer: %s", f.topic, f.opts.Channel, err)
-			os.Exit(1)
+			lg.Fatal(f.logger, "failed to close GZIP writer", "error", err)
 		}
 	}
 	err := f.out.Sync()
 	if err != nil {
-		f.logf(lg.FATAL, "[%s/%s] failed to fsync output file: %s", f.topic, f.opts.Channel, err)
-		os.Exit(1)
+		lg.Fatal(f.logger, "failed to fsync output file", "error", err)
 	}
 	err = f.out.Close()
 	if err != nil {
-		f.logf(lg.FATAL, "[%s/%s] failed to close output file: %s", f.topic, f.opts.Channel, err)
-		os.Exit(1)
+		lg.Fatal(f.logger, "failed to close output file", "error", err)
 	}
 
 	// Move file from work dir to output dir if necessary, taking care not
@@ -203,14 +198,13 @@ func (f *FileLogger) Close() {
 		dst := filepath.Join(f.opts.OutputDir, strings.TrimPrefix(src, f.opts.WorkDir))
 
 		// Optimistic rename
-		f.logf(lg.INFO, "[%s/%s] moving finished file %s to %s", f.topic, f.opts.Channel, src, dst)
+		f.logger.Info("moving finished file", "from", src, "to", dst)
 		err := exclusiveRename(src, dst)
 		if err == nil {
 			f.out = nil
 			return
 		} else if !os.IsExist(err) {
-			f.logf(lg.FATAL, "[%s/%s] unable to move file from %s to %s: %s", f.topic, f.opts.Channel, src, dst, err)
-			os.Exit(1)
+			lg.Fatal(f.logger, "unable to move file", "from", src, "to", dst, "error", err)
 		}
 
 		// Optimistic rename failed, so we need to generate a new
@@ -220,17 +214,16 @@ func (f *FileLogger) Close() {
 		dstTmpl := filepath.Join(dstDir, filenameTmpl)
 
 		for i := f.rev + 1; ; i++ {
-			f.logf(lg.WARN, "[%s/%s] destination file already exists: %s", f.topic, f.opts.Channel, dst)
+			f.logger.Warn("destination file already exists", "path", dst)
 			dst := strings.ReplaceAll(dstTmpl, "<REV>", fmt.Sprintf("-%06d", i))
 			err := exclusiveRename(src, dst)
 			if err != nil {
 				if os.IsExist(err) {
 					continue // next rev
 				}
-				f.logf(lg.FATAL, "[%s/%s] unable to rename file from %s to %s: %s", f.topic, f.opts.Channel, src, dst, err)
-				os.Exit(1)
+				lg.Fatal(f.logger, "unable to rename file", "from", src, "to", dst, "error", err)
 			}
-			f.logf(lg.INFO, "[%s/%s] renamed finished file %s to %s to avoid overwrite", f.topic, f.opts.Channel, src, dst)
+			f.logger.Info("renamed finished file to avoid overwrite", "from", src, "to", dst)
 			break
 		}
 	}
@@ -275,20 +268,19 @@ func (f *FileLogger) needsRotation() bool {
 
 	filename := f.currentFilename()
 	if filename != f.filename {
-		f.logf(lg.INFO, "[%s/%s] new filename %s, rotating...", f.topic, f.opts.Channel, filename)
+		f.logger.Info("new filename, rotating", "path", filename)
 		return true // rotate by filename
 	}
 
 	if f.opts.RotateInterval > 0 {
 		if s := time.Since(f.openTime); s > f.opts.RotateInterval {
-			f.logf(lg.INFO, "[%s/%s] %s since last open, rotating...", f.topic, f.opts.Channel, s)
+			f.logger.Info("rotate interval elapsed, rotating", "since_open", s)
 			return true // rotate by interval
 		}
 	}
 
 	if f.opts.RotateSize > 0 && f.filesize > f.opts.RotateSize {
-		f.logf(lg.INFO, "[%s/%s] %s currently %d bytes (> %d), rotating...",
-			f.topic, f.opts.Channel, f.out.Name(), f.filesize, f.opts.RotateSize)
+		f.logger.Info("file exceeds rotate size, rotating", "path", f.out.Name(), "size", f.filesize, "rotate_size", f.opts.RotateSize)
 		return true // rotate by size
 	}
 
@@ -308,10 +300,9 @@ func (f *FileLogger) updateFile() {
 	f.openTime = time.Now()
 
 	fullPath := path.Join(f.opts.WorkDir, filename)
-	err := makeDirFromPath(f.logf, fullPath)
+	err := makeDirFromPath(fullPath)
 	if err != nil {
-		f.logf(lg.FATAL, "[%s/%s] unable to create dir: %s", f.topic, f.opts.Channel, err)
-		os.Exit(1)
+		lg.Fatal(f.logger, "unable to create dir", "error", err)
 	}
 
 	var fi os.FileInfo
@@ -323,19 +314,17 @@ func (f *FileLogger) updateFile() {
 		// prevent conflicts on rename in the normal case
 		if f.opts.WorkDir != f.opts.OutputDir {
 			outputFileName := filepath.Join(f.opts.OutputDir, strings.TrimPrefix(absFilename, f.opts.WorkDir))
-			err := makeDirFromPath(f.logf, outputFileName)
+			err := makeDirFromPath(outputFileName)
 			if err != nil {
-				f.logf(lg.FATAL, "[%s/%s] unable to create dir: %s", f.topic, f.opts.Channel, err)
-				os.Exit(1)
+				lg.Fatal(f.logger, "unable to create dir", "error", err)
 			}
 
 			_, err = os.Stat(outputFileName)
 			if err == nil {
-				f.logf(lg.WARN, "[%s/%s] output file already exists: %s", f.topic, f.opts.Channel, outputFileName)
+				f.logger.Warn("output file already exists", "path", outputFileName)
 				continue // next rev
 			} else if !os.IsNotExist(err) {
-				f.logf(lg.FATAL, "[%s/%s] unable to stat output file %s: %s", f.topic, f.opts.Channel, outputFileName, err)
-				os.Exit(1)
+				lg.Fatal(f.logger, "unable to stat output file", "path", outputFileName, "error", err)
 			}
 		}
 
@@ -348,24 +337,22 @@ func (f *FileLogger) updateFile() {
 		f.out, err = os.OpenFile(absFilename, openFlag, 0666)
 		if err != nil {
 			if os.IsExist(err) {
-				f.logf(lg.WARN, "[%s/%s] working file already exists: %s", f.topic, f.opts.Channel, absFilename)
+				f.logger.Warn("working file already exists", "path", absFilename)
 				continue // next rev
 			}
-			f.logf(lg.FATAL, "[%s/%s] unable to open %s: %s", f.topic, f.opts.Channel, absFilename, err)
-			os.Exit(1)
+			lg.Fatal(f.logger, "unable to open file", "path", absFilename, "error", err)
 		}
 
-		f.logf(lg.INFO, "[%s/%s] opening %s", f.topic, f.opts.Channel, absFilename)
+		f.logger.Info("opening file", "path", absFilename)
 
 		fi, err = f.out.Stat()
 		if err != nil {
-			f.logf(lg.FATAL, "[%s/%s] unable to stat file %s: %s", f.topic, f.opts.Channel, f.out.Name(), err)
+			lg.Fatal(f.logger, "unable to stat file", "path", f.out.Name(), "error", err)
 		}
 		f.filesize = fi.Size()
 
 		if f.opts.RotateSize > 0 && f.filesize > f.opts.RotateSize {
-			f.logf(lg.INFO, "[%s/%s] %s currently %d bytes (> %d), rotating...",
-				f.topic, f.opts.Channel, f.out.Name(), f.filesize, f.opts.RotateSize)
+			f.logger.Info("file exceeds rotate size, rotating", "path", f.out.Name(), "size", f.filesize, "rotate_size", f.opts.RotateSize)
 			continue // next rev
 		}
 
@@ -380,7 +367,7 @@ func (f *FileLogger) updateFile() {
 	}
 }
 
-func makeDirFromPath(logf lg.AppLogFunc, path string) error {
+func makeDirFromPath(path string) error {
 	dir, _ := filepath.Split(path)
 	if dir != "" {
 		return os.MkdirAll(dir, 0770)

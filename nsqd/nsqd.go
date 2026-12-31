@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"math/rand"
 	"net"
 	"os"
@@ -20,6 +20,7 @@ import (
 	"github.com/nsqio/nsq/internal/clusterinfo"
 	"github.com/nsqio/nsq/internal/dirlock"
 	"github.com/nsqio/nsq/internal/http_api"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/protocol"
 	"github.com/nsqio/nsq/internal/statsd"
 	"github.com/nsqio/nsq/internal/util"
@@ -72,6 +73,8 @@ type NSQD struct {
 	waitGroup            util.WaitGroupWrapper
 
 	ci *clusterinfo.ClusterInfo
+
+	logger *slog.Logger
 }
 
 func New(opts *Options) (*NSQD, error) {
@@ -82,8 +85,15 @@ func New(opts *Options) (*NSQD, error) {
 		cwd, _ := os.Getwd()
 		dataPath = cwd
 	}
-	if opts.Logger == nil {
-		opts.Logger = log.New(os.Stderr, opts.LogPrefix, log.Ldate|log.Ltime|log.Lmicroseconds)
+	logger := opts.Logger
+	if logger == nil {
+		var err error
+		// opts.LogLevel is applied below, as it can change at runtime
+		logger, err = lg.New(os.Stderr, opts.LogFormat, opts.LogPrefix, slog.LevelDebug)
+		if err != nil {
+			return nil, err
+		}
+		opts.Logger = logger
 	}
 
 	n := &NSQD{
@@ -94,13 +104,16 @@ func New(opts *Options) (*NSQD, error) {
 		optsNotificationChan: make(chan struct{}, 1),
 		dl:                   dirlock.New(dataPath),
 	}
+	n.logger = lg.WithLevel(logger, lg.LevelFunc(func() slog.Level {
+		return n.getOpts().LogLevel.Level()
+	}))
+	n.swapOpts(opts)
 	n.ctx, n.ctxCancel = context.WithCancel(context.Background())
 	httpcli := http_api.NewClient(nil, opts.HTTPClientConnectTimeout, opts.HTTPClientRequestTimeout)
-	n.ci = clusterinfo.New(n.logf, httpcli)
+	n.ci = clusterinfo.New(n.logger, httpcli)
 
 	n.lookupPeers.Store([]*lookupPeer{})
 
-	n.swapOpts(opts)
 	n.errValue.Store(errStore{})
 
 	err = n.dl.Lock()
@@ -148,8 +161,8 @@ func New(opts *Options) (*NSQD, error) {
 		return nil, fmt.Errorf("invalid E2E processing latency window time: %v", opts.E2EProcessingLatencyWindowTime)
 	}
 
-	n.logf(LOG_INFO, version.String("nsqd"))
-	n.logf(LOG_INFO, "ID: %d", opts.ID)
+	n.logger.Info(version.String("nsqd"))
+	n.logger.Info("node ID", "id", opts.ID)
 
 	n.tcpServer = &tcpServer{nsqd: n}
 	n.tcpListener, err = net.Listen(util.TypeOfAddr(opts.TCPAddress), opts.TCPAddress)
@@ -263,25 +276,25 @@ func (n *NSQD) Main() error {
 	exitFunc := func(err error) {
 		once.Do(func() {
 			if err != nil {
-				n.logf(LOG_FATAL, "%s", err)
+				n.logger.Log(context.Background(), lg.LevelFatal, "server failed", "error", err)
 			}
 			exitCh <- err
 		})
 	}
 
 	n.waitGroup.Wrap(func() {
-		exitFunc(protocol.TCPServer(n.tcpListener, n.tcpServer, n.logf))
+		exitFunc(protocol.TCPServer(n.tcpListener, n.tcpServer, n.logger))
 	})
 	if n.httpListener != nil {
 		httpServer := newHTTPServer(n, false, n.getOpts().TLSRequired == TLSRequired)
 		n.waitGroup.Wrap(func() {
-			exitFunc(http_api.Serve(n.httpListener, httpServer, "HTTP", n.logf))
+			exitFunc(http_api.Serve(n.httpListener, httpServer, "HTTP", n.logger))
 		})
 	}
 	if n.httpsListener != nil {
 		httpsServer := newHTTPServer(n, true, true)
 		n.waitGroup.Wrap(func() {
-			exitFunc(http_api.Serve(n.httpsListener, httpsServer, "HTTPS", n.logf))
+			exitFunc(http_api.Serve(n.httpsListener, httpsServer, "HTTPS", n.logger))
 		})
 	}
 
@@ -367,24 +380,25 @@ func (n *NSQD) LoadMetadata() error {
 
 	for _, t := range m.Topics {
 		if !protocol.IsValidTopicName(t.Name) {
-			n.logf(LOG_WARN, "skipping creation of invalid topic %s", t.Name)
+			n.logger.Warn("skipping creation of invalid topic", "topic", t.Name)
 			continue
 		}
 		topic := n.GetTopic(t.Name)
 		if t.Paused {
 			if err := topic.Pause(); err != nil {
-				n.logf(LOG_ERROR, "TOPIC(%s): failed to pause while loading metadata - %s", t.Name, err)
+				n.logger.Error("failed to pause topic while loading metadata", "topic", t.Name, "error", err)
 			}
 		}
 		for _, c := range t.Channels {
 			if !protocol.IsValidChannelName(c.Name) {
-				n.logf(LOG_WARN, "skipping creation of invalid channel %s", c.Name)
+				n.logger.Warn("skipping creation of invalid channel", "topic", t.Name, "channel", c.Name)
 				continue
 			}
 			channel := topic.GetChannel(c.Name)
 			if c.Paused {
 				if err := channel.Pause(); err != nil {
-					n.logf(LOG_ERROR, "CHANNEL(%s): failed to pause while loading metadata - %s", c.Name, err)
+					n.logger.Error("failed to pause channel while loading metadata",
+						"topic", t.Name, "channel", c.Name, "error", err)
 				}
 			}
 		}
@@ -428,7 +442,7 @@ func (n *NSQD) PersistMetadata() error {
 	// persist metadata about what topics/channels we have, across restarts
 	fileName := newMetadataFile(n.getOpts())
 
-	n.logf(LOG_INFO, "NSQ: persisting topic/channel metadata to %s", fileName)
+	n.logger.Info("persisting topic/channel metadata", "path", fileName)
 
 	data, err := json.Marshal(n.GetMetadata(false))
 	if err != nil {
@@ -473,23 +487,23 @@ func (n *NSQD) Exit() {
 	n.Lock()
 	err := n.PersistMetadata()
 	if err != nil {
-		n.logf(LOG_ERROR, "failed to persist metadata - %s", err)
+		n.logger.Error("failed to persist metadata", "error", err)
 	}
-	n.logf(LOG_INFO, "NSQ: closing topics")
+	n.logger.Info("closing topics")
 	for _, topic := range n.topicMap {
 		if err := topic.Close(); err != nil {
-			n.logf(LOG_ERROR, "TOPIC(%s): close failed - %s", topic.name, err)
+			n.logger.Error("failed to close topic", "topic", topic.name, "error", err)
 		}
 	}
 	n.Unlock()
 
-	n.logf(LOG_INFO, "NSQ: stopping subsystems")
+	n.logger.Info("stopping subsystems")
 	close(n.exitChan)
 	n.waitGroup.Wait()
 	if err := n.dl.Unlock(); err != nil {
-		n.logf(LOG_ERROR, "failed to unlock data path - %s", err)
+		n.logger.Error("failed to unlock data path", "error", err)
 	}
-	n.logf(LOG_INFO, "NSQ: bye")
+	n.logger.Info("bye")
 	n.ctxCancel()
 }
 
@@ -519,7 +533,7 @@ func (n *NSQD) GetTopic(topicName string) *Topic {
 
 	n.Unlock()
 
-	n.logf(LOG_INFO, "TOPIC(%s): created", t.name)
+	n.logger.Info("topic created", "topic", t.name)
 	// topic is created but messagePump not yet started
 
 	// if this topic was created while loading metadata at startup don't do any further initialization
@@ -534,7 +548,7 @@ func (n *NSQD) GetTopic(topicName string) *Topic {
 	if len(lookupdHTTPAddrs) > 0 {
 		channelNames, err := n.ci.GetLookupdTopicChannels(t.name, lookupdHTTPAddrs)
 		if err != nil {
-			n.logf(LOG_WARN, "failed to query nsqlookupd for channels to pre-create for topic %s - %s", t.name, err)
+			n.logger.Warn("failed to query nsqlookupd for channels to pre-create", "topic", t.name, "error", err)
 		}
 		for _, channelName := range channelNames {
 			if strings.HasSuffix(channelName, "#ephemeral") {
@@ -543,7 +557,7 @@ func (n *NSQD) GetTopic(topicName string) *Topic {
 			t.GetChannel(channelName)
 		}
 	} else if len(n.getOpts().NSQLookupdTCPAddresses) > 0 {
-		n.logf(LOG_ERROR, "no available nsqlookupd to query for channels to pre-create for topic %s", t.name)
+		n.logger.Error("no available nsqlookupd to query for channels to pre-create", "topic", t.name)
 	}
 
 	// now that all channels are added, start topic messagePump
@@ -606,7 +620,7 @@ func (n *NSQD) Notify(v interface{}, persist bool) {
 			n.Lock()
 			err := n.PersistMetadata()
 			if err != nil {
-				n.logf(LOG_ERROR, "failed to persist metadata - %s", err)
+				n.logger.Error("failed to persist metadata", "error", err)
 			}
 			n.Unlock()
 		}
@@ -737,7 +751,7 @@ func (n *NSQD) queueScanLoop() {
 	}
 
 exit:
-	n.logf(LOG_INFO, "QUEUESCAN: closing")
+	n.logger.Info("closing queue scan loop")
 	close(closeCh)
 	workTicker.Stop()
 	refreshTicker.Stop()

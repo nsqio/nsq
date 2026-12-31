@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"io"
+	"log/slog"
 	"os"
 	"sort"
 	"strings"
@@ -36,7 +37,6 @@ func TestReadAndPublish(t *testing.T) {
 
 	producer, err := nsq.NewProducer(n.RealTCPAddr().String(), nsq.NewConfig())
 	test.Nil(t, err)
-	producer.SetLogger(nil, nsq.LogLevelError)
 	defer producer.Stop()
 	producers := map[string]*nsq.Producer{"nsqd": producer}
 
@@ -68,9 +68,8 @@ func TestReadAndPublish(t *testing.T) {
 			test.Equal(t, int64(len(tc.expected)), n.GetTopic(*topic).Depth())
 
 			bodies := make(chan string, len(tc.expected))
-			consumer, err := nsq.NewConsumer(*topic, "ch", nsq.NewConfig())
+			consumer, err := nsq.NewConsumer(*topic, "ch", quietConfig())
 			test.Nil(t, err)
-			consumer.SetLogger(nil, nsq.LogLevelError)
 			consumer.AddHandler(nsq.HandlerFunc(func(m *nsq.Message) error {
 				bodies <- string(m.Body)
 				return nil
@@ -96,4 +95,11 @@ func TestReadAndPublish(t *testing.T) {
 			test.Equal(t, tc.expected, actual)
 		})
 	}
+}
+
+// quietConfig discards the logging of go-nsq
+func quietConfig() *nsq.Config {
+	cfg := nsq.NewConfig()
+	cfg.Logger = slog.New(slog.DiscardHandler)
+	return cfg
 }

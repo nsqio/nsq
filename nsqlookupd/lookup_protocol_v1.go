@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/protocol"
 	"github.com/nsqio/nsq/internal/version"
 )
@@ -44,15 +44,16 @@ func (p *LookupProtocolV1) IOLoop(c protocol.Client) error {
 		var response []byte
 		response, err = p.Exec(client, reader, params)
 		if err != nil {
-			ctx := ""
+			attrs := []any{"client", client.String(), "error", err}
 			if parentErr := err.(protocol.ChildErr).Parent(); parentErr != nil {
-				ctx = " - " + parentErr.Error()
+				attrs = append(attrs, "cause", parentErr)
 			}
-			p.nsqlookupd.logf(LOG_ERROR, "[%s] - %s%s", client, err, ctx)
+			p.nsqlookupd.logger.Error("command failed", attrs...)
 
 			_, sendErr := protocol.SendResponse(client, []byte(err.Error()))
 			if sendErr != nil {
-				p.nsqlookupd.logf(LOG_ERROR, "[%s] - %s%s", client, sendErr, ctx)
+				p.nsqlookupd.logger.Error("failed to send error response",
+					"client", client.String(), "error", sendErr)
 				break
 			}
 
@@ -71,14 +72,14 @@ func (p *LookupProtocolV1) IOLoop(c protocol.Client) error {
 		}
 	}
 
-	p.nsqlookupd.logf(LOG_INFO, "PROTOCOL(V1): [%s] exiting ioloop", client)
+	p.nsqlookupd.logger.Info("exiting ioloop", "client", client.String())
 
 	if client.peerInfo != nil {
 		registrations := p.nsqlookupd.DB.LookupRegistrations(client.peerInfo.id)
 		for _, r := range registrations {
 			if removed, _ := p.nsqlookupd.DB.RemoveProducer(r, client.peerInfo.id); removed {
-				p.nsqlookupd.logf(LOG_INFO, "DB: client(%s) UNREGISTER category:%s key:%s subkey:%s",
-					client, r.Category, r.Key, r.SubKey)
+				p.nsqlookupd.logger.Info("unregistered producer",
+					"client", client.String(), "category", r.Category, "key", r.Key, "subkey", r.SubKey)
 			}
 		}
 	}
@@ -135,14 +136,14 @@ func (p *LookupProtocolV1) REGISTER(client *ClientV1, reader *bufio.Reader, para
 	if channel != "" {
 		key := Registration{"channel", topic, channel}
 		if p.nsqlookupd.DB.AddProducer(key, &Producer{peerInfo: client.peerInfo}) {
-			p.nsqlookupd.logf(LOG_INFO, "DB: client(%s) REGISTER category:%s key:%s subkey:%s",
-				client, "channel", topic, channel)
+			p.nsqlookupd.logger.Info("registered producer",
+				"client", client.String(), "category", "channel", "key", topic, "subkey", channel)
 		}
 	}
 	key := Registration{"topic", topic, ""}
 	if p.nsqlookupd.DB.AddProducer(key, &Producer{peerInfo: client.peerInfo}) {
-		p.nsqlookupd.logf(LOG_INFO, "DB: client(%s) REGISTER category:%s key:%s subkey:%s",
-			client, "topic", topic, "")
+		p.nsqlookupd.logger.Info("registered producer",
+			"client", client.String(), "category", "topic", "key", topic, "subkey", "")
 	}
 
 	return []byte("OK"), nil
@@ -162,8 +163,8 @@ func (p *LookupProtocolV1) UNREGISTER(client *ClientV1, reader *bufio.Reader, pa
 		key := Registration{"channel", topic, channel}
 		removed, left := p.nsqlookupd.DB.RemoveProducer(key, client.peerInfo.id)
 		if removed {
-			p.nsqlookupd.logf(LOG_INFO, "DB: client(%s) UNREGISTER category:%s key:%s subkey:%s",
-				client, "channel", topic, channel)
+			p.nsqlookupd.logger.Info("unregistered producer",
+				"client", client.String(), "category", "channel", "key", topic, "subkey", channel)
 		}
 		// for ephemeral channels, remove the channel as well if it has no producers
 		if left == 0 && strings.HasSuffix(channel, "#ephemeral") {
@@ -178,16 +179,16 @@ func (p *LookupProtocolV1) UNREGISTER(client *ClientV1, reader *bufio.Reader, pa
 		for _, r := range registrations {
 			removed, _ := p.nsqlookupd.DB.RemoveProducer(r, client.peerInfo.id)
 			if removed {
-				p.nsqlookupd.logf(LOG_WARN, "client(%s) unexpected UNREGISTER category:%s key:%s subkey:%s",
-					client, "channel", topic, r.SubKey)
+				p.nsqlookupd.logger.Warn("unexpected UNREGISTER",
+					"client", client.String(), "category", "channel", "key", topic, "subkey", r.SubKey)
 			}
 		}
 
 		key := Registration{"topic", topic, ""}
 		removed, left := p.nsqlookupd.DB.RemoveProducer(key, client.peerInfo.id)
 		if removed {
-			p.nsqlookupd.logf(LOG_INFO, "DB: client(%s) UNREGISTER category:%s key:%s subkey:%s",
-				client, "topic", topic, "")
+			p.nsqlookupd.logger.Info("unregistered producer",
+				"client", client.String(), "category", "topic", "key", topic, "subkey", "")
 		}
 		if left == 0 && strings.HasSuffix(topic, "#ephemeral") {
 			p.nsqlookupd.DB.RemoveRegistration(key)
@@ -232,12 +233,13 @@ func (p *LookupProtocolV1) IDENTIFY(client *ClientV1, reader *bufio.Reader, para
 
 	atomic.StoreInt64(&peerInfo.lastUpdate, time.Now().UnixNano())
 
-	p.nsqlookupd.logf(LOG_INFO, "CLIENT(%s): IDENTIFY Address:%s TCP:%d HTTP:%d Version:%s",
-		client, peerInfo.BroadcastAddress, peerInfo.TCPPort, peerInfo.HTTPPort, peerInfo.Version)
+	p.nsqlookupd.logger.Info("client identify", "client", client.String(),
+		"broadcast_address", peerInfo.BroadcastAddress, "tcp_port", peerInfo.TCPPort, "http_port", peerInfo.HTTPPort, "version", peerInfo.Version)
 
 	client.peerInfo = &peerInfo
 	if p.nsqlookupd.DB.AddProducer(Registration{"client", "", ""}, &Producer{peerInfo: client.peerInfo}) {
-		p.nsqlookupd.logf(LOG_INFO, "DB: client(%s) REGISTER category:%s key:%s subkey:%s", client, "client", "", "")
+		p.nsqlookupd.logger.Info("registered producer",
+			"client", client.String(), "category", "client", "key", "", "subkey", "")
 	}
 
 	// build a response
@@ -247,14 +249,14 @@ func (p *LookupProtocolV1) IDENTIFY(client *ClientV1, reader *bufio.Reader, para
 	data["version"] = version.Binary
 	hostname, err := os.Hostname()
 	if err != nil {
-		log.Fatalf("ERROR: unable to get hostname %s", err)
+		lg.Fatal(p.nsqlookupd.logger, "unable to get hostname", "error", err)
 	}
 	data["broadcast_address"] = p.nsqlookupd.opts.BroadcastAddress
 	data["hostname"] = hostname
 
 	response, err := json.Marshal(data)
 	if err != nil {
-		p.nsqlookupd.logf(LOG_ERROR, "marshaling %v", data)
+		p.nsqlookupd.logger.Error("failed to marshal IDENTIFY response", "error", err)
 		return []byte("OK"), nil
 	}
 	return response, nil
@@ -265,8 +267,7 @@ func (p *LookupProtocolV1) PING(client *ClientV1, params []string) ([]byte, erro
 		// we could get a PING before other commands on the same client connection
 		cur := time.Unix(0, atomic.LoadInt64(&client.peerInfo.lastUpdate))
 		now := time.Now()
-		p.nsqlookupd.logf(LOG_INFO, "CLIENT(%s): pinged (last ping %s)", client.peerInfo.id,
-			now.Sub(cur))
+		p.nsqlookupd.logger.Info("client pinged", "client", client.peerInfo.id, "since_last_ping", now.Sub(cur))
 		atomic.StoreInt64(&client.peerInfo.lastUpdate, now.UnixNano())
 	}
 	return []byte("OK"), nil

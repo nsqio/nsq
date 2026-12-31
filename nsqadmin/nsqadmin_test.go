@@ -2,6 +2,7 @@ package nsqadmin
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -9,14 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/test"
 	"github.com/nsqio/nsq/nsqd"
 )
 
 func TestNeitherNSQDAndNSQLookup(t *testing.T) {
 	opts := NewOptions()
-	opts.Logger = lg.NilLogger{}
+	opts.Logger = slog.New(slog.DiscardHandler)
 	opts.HTTPAddress = "127.0.0.1:0"
 	_, err := New(opts)
 	test.NotNil(t, err)
@@ -25,7 +25,7 @@ func TestNeitherNSQDAndNSQLookup(t *testing.T) {
 
 func TestBothNSQDAndNSQLookup(t *testing.T) {
 	opts := NewOptions()
-	opts.Logger = lg.NilLogger{}
+	opts.Logger = slog.New(slog.DiscardHandler)
 	opts.HTTPAddress = "127.0.0.1:0"
 	opts.NSQLookupdHTTPAddresses = []string{"127.0.0.1:4161"}
 	opts.NSQDHTTPAddresses = []string{"127.0.0.1:4151"}
@@ -51,7 +51,7 @@ func TestHTTPAddressValidation(t *testing.T) {
 		for _, name := range []string{"lookupd", "nsqd"} {
 			t.Run(name+"/"+tc.address, func(t *testing.T) {
 				opts := NewOptions()
-				opts.Logger = lg.NilLogger{}
+				opts.Logger = slog.New(slog.DiscardHandler)
 				opts.HTTPAddress = "127.0.0.1:0"
 				if name == "lookupd" {
 					opts.NSQLookupdHTTPAddresses = []string{tc.address}

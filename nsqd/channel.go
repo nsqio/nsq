@@ -4,6 +4,7 @@ import (
 	"container/heap"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 	"sync"
@@ -11,8 +12,6 @@ import (
 	"time"
 
 	"github.com/nsqio/go-diskqueue"
-
-	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/pqueue"
 	"github.com/nsqio/nsq/internal/quantile"
 )
@@ -48,6 +47,7 @@ type Channel struct {
 	topicName string
 	name      string
 	nsqd      *NSQD
+	logger    *slog.Logger
 
 	backend BackendQueue
 
@@ -88,6 +88,7 @@ func NewChannel(topicName string, channelName string, nsqd *NSQD,
 		clients:                  make(map[int64]Consumer),
 		deleteCallback:           deleteCallback,
 		nsqd:                     nsqd,
+		logger:                   nsqd.logger.With("topic", topicName, "channel", channelName),
 		ephemeral:                strings.HasSuffix(channelName, "#ephemeral"),
 		topologyAwareConsumption: nsqd.getOpts().HasExperiment(TopologyAwareConsumption),
 	}
@@ -115,10 +116,6 @@ func NewChannel(topicName string, channelName string, nsqd *NSQD,
 	if c.ephemeral {
 		c.backend = newDummyBackendQueue()
 	} else {
-		dqLogf := func(level diskqueue.LogLevel, f string, args ...interface{}) {
-			opts := nsqd.getOpts()
-			lg.Logf(opts.Logger, opts.LogLevel, lg.LogLevel(level), f, args...)
-		}
 		// backend names, for uniqueness, automatically include the topic...
 		backendName := getBackendName(topicName, channelName)
 		c.backend = diskqueue.New(
@@ -129,7 +126,7 @@ func NewChannel(topicName string, channelName string, nsqd *NSQD,
 			int32(nsqd.getOpts().MaxMsgSize)+minValidMsgLength,
 			nsqd.getOpts().SyncEvery,
 			nsqd.getOpts().SyncTimeout,
-			dqLogf,
+			diskQueueLogFunc(c.logger),
 		)
 	}
 
@@ -176,20 +173,20 @@ func (c *Channel) exit(deleted bool) error {
 	}
 
 	if deleted {
-		c.nsqd.logf(LOG_INFO, "CHANNEL(%s): deleting", c.name)
+		c.logger.Info("deleting channel")
 
 		// since we are explicitly deleting a channel (not just at system exit time)
 		// de-register this from the lookupd
 		c.nsqd.Notify(c, !c.ephemeral)
 	} else {
-		c.nsqd.logf(LOG_INFO, "CHANNEL(%s): closing", c.name)
+		c.logger.Info("closing channel")
 	}
 
 	// this forceably closes client connections
 	c.RLock()
 	for _, client := range c.clients {
 		if err := client.Close(); err != nil {
-			c.nsqd.logf(LOG_ERROR, "CHANNEL(%s): failed to close client - %s", c.name, err)
+			c.logger.Error("failed to close client", "error", err)
 		}
 	}
 	c.RUnlock()
@@ -238,8 +235,8 @@ finish:
 // it does not drain inflight/deferred because it is only called in Close()
 func (c *Channel) flush() error {
 	if len(c.zoneLocalMsgChan) > 0 || len(c.regionLocalMsgChan) > 0 || len(c.memoryMsgChan) > 0 || len(c.inFlightMessages) > 0 || len(c.deferredMessages) > 0 {
-		c.nsqd.logf(LOG_INFO, "CHANNEL(%s): flushing %d memory %d in-flight %d deferred messages to backend",
-			c.name, len(c.memoryMsgChan)+len(c.zoneLocalMsgChan)+len(c.regionLocalMsgChan), len(c.inFlightMessages), len(c.deferredMessages))
+		c.logger.Info("flushing messages to backend",
+			"memory", len(c.memoryMsgChan)+len(c.zoneLocalMsgChan)+len(c.regionLocalMsgChan), "in_flight", len(c.inFlightMessages), "deferred", len(c.deferredMessages))
 	}
 
 	for {
@@ -247,17 +244,17 @@ func (c *Channel) flush() error {
 		case msg := <-c.zoneLocalMsgChan:
 			err := writeMessageToBackend(msg, c.backend)
 			if err != nil {
-				c.nsqd.logf(LOG_ERROR, "failed to write message to backend - %s", err)
+				c.logger.Error("failed to write message to backend", "error", err)
 			}
 		case msg := <-c.regionLocalMsgChan:
 			err := writeMessageToBackend(msg, c.backend)
 			if err != nil {
-				c.nsqd.logf(LOG_ERROR, "failed to write message to backend - %s", err)
+				c.logger.Error("failed to write message to backend", "error", err)
 			}
 		case msg := <-c.memoryMsgChan:
 			err := writeMessageToBackend(msg, c.backend)
 			if err != nil {
-				c.nsqd.logf(LOG_ERROR, "failed to write message to backend - %s", err)
+				c.logger.Error("failed to write message to backend", "error", err)
 			}
 		default:
 			goto finish
@@ -269,7 +266,7 @@ finish:
 	for _, msg := range c.inFlightMessages {
 		err := writeMessageToBackend(msg, c.backend)
 		if err != nil {
-			c.nsqd.logf(LOG_ERROR, "failed to write message to backend - %s", err)
+			c.logger.Error("failed to write message to backend", "error", err)
 		}
 	}
 	c.inFlightMutex.Unlock()
@@ -279,7 +276,7 @@ finish:
 		msg := item.Value.(*Message)
 		err := writeMessageToBackend(msg, c.backend)
 		if err != nil {
-			c.nsqd.logf(LOG_ERROR, "failed to write message to backend - %s", err)
+			c.logger.Error("failed to write message to backend", "error", err)
 		}
 	}
 	c.deferredMutex.Unlock()
@@ -380,8 +377,7 @@ func (c *Channel) put(m *Message) error {
 	err := writeMessageToBackend(m, c.backend)
 	c.nsqd.SetHealth(err)
 	if err != nil {
-		c.nsqd.logf(LOG_ERROR, "CHANNEL(%s): failed to write message to backend - %s",
-			c.name, err)
+		c.logger.Error("failed to write message to backend", "error", err)
 		return err
 	}
 	return nil
@@ -390,7 +386,7 @@ func (c *Channel) put(m *Message) error {
 func (c *Channel) PutMessageDeferred(msg *Message, timeout time.Duration) {
 	atomic.AddUint64(&c.messageCount, 1)
 	if err := c.StartDeferredTimeout(msg, timeout); err != nil {
-		c.nsqd.logf(LOG_ERROR, "CHANNEL(%s): failed to defer message - %s", c.name, err)
+		c.logger.Error("failed to defer message", "error", err)
 	}
 }
 
@@ -646,7 +642,7 @@ func (c *Channel) processDeferredQueue(t int64) bool {
 		}
 		err = c.put(msg)
 		if err != nil {
-			c.nsqd.logf(LOG_ERROR, "CHANNEL(%s): failed to requeue deferred message - %s", c.name, err)
+			c.logger.Error("failed to requeue deferred message", "error", err)
 			goto exit
 		}
 	}
@@ -687,7 +683,7 @@ func (c *Channel) processInFlightQueue(t int64) bool {
 		}
 		err = c.put(msg)
 		if err != nil {
-			c.nsqd.logf(LOG_ERROR, "CHANNEL(%s): failed to requeue in-flight message - %s", c.name, err)
+			c.logger.Error("failed to requeue in-flight message", "error", err)
 			goto exit
 		}
 	}

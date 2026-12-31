@@ -40,13 +40,13 @@ type httpServer struct {
 }
 
 func newHTTPServer(nsqd *NSQD, tlsEnabled bool, tlsRequired bool) *httpServer {
-	log := http_api.Log(nsqd.logf)
+	log := http_api.Log(nsqd.logger)
 
 	router := httprouter.New()
 	router.HandleMethodNotAllowed = true
-	router.PanicHandler = http_api.LogPanicHandler(nsqd.logf)
-	router.NotFound = http_api.LogNotFoundHandler(nsqd.logf)
-	router.MethodNotAllowed = http_api.LogMethodNotAllowedHandler(nsqd.logf)
+	router.PanicHandler = http_api.LogPanicHandler(nsqd.logger)
+	router.NotFound = http_api.LogNotFoundHandler(nsqd.logger)
+	router.MethodNotAllowed = http_api.LogMethodNotAllowedHandler(nsqd.logger)
 	s := &httpServer{
 		nsqd:        nsqd,
 		tlsEnabled:  tlsEnabled,
@@ -173,7 +173,7 @@ func (s *httpServer) doInfo(w http.ResponseWriter, req *http.Request, ps httprou
 func (s *httpServer) getExistingTopicFromQuery(req *http.Request) (*http_api.ReqParams, *Topic, string, error) {
 	reqParams, err := http_api.NewReqParams(req)
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to parse request params - %s", err)
+		s.nsqd.logger.Error("failed to parse request params", "error", err)
 		return nil, nil, "", http_api.Err{Code: 400, Text: "INVALID_REQUEST"}
 	}
 
@@ -193,7 +193,7 @@ func (s *httpServer) getExistingTopicFromQuery(req *http.Request) (*http_api.Req
 func (s *httpServer) getTopicFromQuery(req *http.Request) (url.Values, *Topic, error) {
 	reqParams, err := url.ParseQuery(req.URL.RawQuery)
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to parse request params - %s", err)
+		s.nsqd.logger.Error("failed to parse request params", "error", err)
 		return nil, nil, http_api.Err{Code: 400, Text: "INVALID_REQUEST"}
 	}
 
@@ -282,7 +282,7 @@ func (s *httpServer) doMPUB(w http.ResponseWriter, req *http.Request, ps httprou
 	if vals, ok := reqParams["binary"]; ok {
 		if binaryMode, ok = boolParams[vals[0]]; !ok {
 			binaryMode = true
-			s.nsqd.logf(LOG_WARN, "deprecated value '%s' used for /mpub binary param", vals[0])
+			s.nsqd.logger.Warn("deprecated value used for /mpub binary param", "value", vals[0])
 		}
 	}
 	if binaryMode {
@@ -353,7 +353,7 @@ func (s *httpServer) doCreateTopic(w http.ResponseWriter, req *http.Request, ps 
 func (s *httpServer) doEmptyTopic(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 	reqParams, err := http_api.NewReqParams(req)
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to parse request params - %s", err)
+		s.nsqd.logger.Error("failed to parse request params", "error", err)
 		return nil, http_api.Err{Code: 400, Text: "INVALID_REQUEST"}
 	}
 
@@ -382,7 +382,7 @@ func (s *httpServer) doEmptyTopic(w http.ResponseWriter, req *http.Request, ps h
 func (s *httpServer) doDeleteTopic(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 	reqParams, err := http_api.NewReqParams(req)
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to parse request params - %s", err)
+		s.nsqd.logger.Error("failed to parse request params", "error", err)
 		return nil, http_api.Err{Code: 400, Text: "INVALID_REQUEST"}
 	}
 
@@ -402,7 +402,7 @@ func (s *httpServer) doDeleteTopic(w http.ResponseWriter, req *http.Request, ps 
 func (s *httpServer) doPauseTopic(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 	reqParams, err := http_api.NewReqParams(req)
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to parse request params - %s", err)
+		s.nsqd.logger.Error("failed to parse request params", "error", err)
 		return nil, http_api.Err{Code: 400, Text: "INVALID_REQUEST"}
 	}
 
@@ -422,7 +422,7 @@ func (s *httpServer) doPauseTopic(w http.ResponseWriter, req *http.Request, ps h
 		err = topic.Pause()
 	}
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failure in %s - %s", req.URL.Path, err)
+		s.nsqd.logger.Error("request failed", "path", req.URL.Path, "error", err)
 		return nil, http_api.Err{Code: 500, Text: "INTERNAL_ERROR"}
 	}
 
@@ -432,7 +432,7 @@ func (s *httpServer) doPauseTopic(w http.ResponseWriter, req *http.Request, ps h
 	err = s.nsqd.PersistMetadata()
 	s.nsqd.Unlock()
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to persist metadata - %s", err)
+		s.nsqd.logger.Error("failed to persist metadata", "error", err)
 		return nil, http_api.Err{Code: 500, Text: "INTERNAL_ERROR"}
 	}
 	return nil, nil
@@ -497,7 +497,7 @@ func (s *httpServer) doPauseChannel(w http.ResponseWriter, req *http.Request, ps
 		err = channel.Pause()
 	}
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failure in %s - %s", req.URL.Path, err)
+		s.nsqd.logger.Error("request failed", "path", req.URL.Path, "error", err)
 		return nil, http_api.Err{Code: 500, Text: "INTERNAL_ERROR"}
 	}
 
@@ -507,7 +507,7 @@ func (s *httpServer) doPauseChannel(w http.ResponseWriter, req *http.Request, ps
 	err = s.nsqd.PersistMetadata()
 	s.nsqd.Unlock()
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to persist metadata - %s", err)
+		s.nsqd.logger.Error("failed to persist metadata", "error", err)
 		return nil, http_api.Err{Code: 500, Text: "INTERNAL_ERROR"}
 	}
 	return nil, nil
@@ -516,7 +516,7 @@ func (s *httpServer) doPauseChannel(w http.ResponseWriter, req *http.Request, ps
 func (s *httpServer) doStats(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {
 	reqParams, err := http_api.NewReqParams(req)
 	if err != nil {
-		s.nsqd.logf(LOG_ERROR, "failed to parse request params - %s", err)
+		s.nsqd.logger.Error("failed to parse request params", "error", err)
 		return nil, http_api.Err{Code: 400, Text: "INVALID_REQUEST"}
 	}
 	formatString, _ := reqParams.Get("format")

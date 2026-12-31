@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"runtime"
 	"sync"
@@ -101,11 +102,11 @@ func subWorker(td time.Duration, workers int, tcpAddr string, topic string, chan
 	if err != nil {
 		panic(err.Error())
 	}
-	_, err = nsq.ReadResponse(rw)
+	_, err = nsq.ReadResponse(rw, math.MaxInt32)
 	if err != nil {
 		panic(err.Error())
 	}
-	_, err = nsq.ReadResponse(rw)
+	_, err = nsq.ReadResponse(rw, math.MaxInt32)
 	if err != nil {
 		panic(err.Error())
 	}
@@ -115,7 +116,7 @@ func subWorker(td time.Duration, workers int, tcpAddr string, topic string, chan
 		_ = conn.Close()
 	}()
 	for {
-		resp, err := nsq.ReadResponse(rw)
+		resp, err := nsq.ReadResponse(rw, math.MaxInt32)
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) {
 				break
