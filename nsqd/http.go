@@ -285,9 +285,15 @@ func (s *httpServer) doMPUB(w http.ResponseWriter, req *http.Request, ps httprou
 		}
 	}
 	if binaryMode {
+		// chunked requests have no Content-Length, so limit what we read
+		// (add 1 so that it's only exhausted when the body is over our max)
+		maxBodySize := s.nsqd.getOpts().MaxBodySize
+		rdr := &io.LimitedReader{R: req.Body, N: maxBodySize + 1}
 		tmp := make([]byte, 4)
-		msgs, err = readMPUB(req.Body, tmp, topic,
-			s.nsqd.getOpts().MaxMsgSize, s.nsqd.getOpts().MaxBodySize)
+		msgs, err = readMPUB(rdr, tmp, topic, s.nsqd.getOpts().MaxMsgSize, maxBodySize)
+		if rdr.N == 0 {
+			return nil, http_api.Err{Code: 413, Text: "BODY_TOO_BIG"}
+		}
 		if err != nil {
 			return nil, http_api.Err{Code: 413, Text: err.(*protocol.FatalClientErr).Code[2:]}
 		}
