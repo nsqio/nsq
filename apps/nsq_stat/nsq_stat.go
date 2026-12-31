@@ -57,7 +57,7 @@ func init() {
 	flag.Var(&countNum, "count", "number of reports")
 }
 
-func statLoop(interval time.Duration, connectTimeout time.Duration, requestTimeout time.Duration,
+func statLoop(logger *slog.Logger, interval time.Duration, connectTimeout time.Duration, requestTimeout time.Duration,
 	topic string, channel string, nsqdTCPAddrs []string, lookupdHTTPAddrs []string) {
 	ci := clusterinfo.New(nil, http_api.NewClient(nil, connectTimeout, requestTimeout))
 	var o *clusterinfo.ChannelStats
@@ -71,17 +71,17 @@ func statLoop(interval time.Duration, connectTimeout time.Duration, requestTimeo
 			producers, err = ci.GetNSQDTopicProducers(topic, nsqdHTTPAddrs)
 		}
 		if err != nil {
-			fatal("failed to get topic producers", "error", err)
+			lg.Fatal(logger, "failed to get topic producers", "error", err)
 		}
 
 		_, channelStats, err := ci.GetNSQDStats(producers, topic, channel, false)
 		if err != nil {
-			fatal("failed to get nsqd stats", "error", err)
+			lg.Fatal(logger, "failed to get nsqd stats", "error", err)
 		}
 
 		c, ok := channelStats[channel]
 		if !ok {
-			fatal("failed to find channel in stats metadata", "topic", topic, "channel", channel)
+			lg.Fatal(logger, "failed to find channel in stats metadata", "topic", topic, "channel", channel)
 		}
 
 		if i%25 == 0 {
@@ -139,56 +139,50 @@ func main() {
 		return
 	}
 
-	if _, err := setupLogging(); err != nil {
-		fatal("--log-format is invalid", "error", err)
-	}
+	logger := setupLogging()
 
 	if *topic == "" || *channel == "" {
-		fatal("--topic and --channel are required")
+		lg.Fatal(logger, "--topic and --channel are required")
 	}
 
 	intvl := *interval
 	if int64(intvl) <= 0 {
-		fatal("--interval should be positive")
+		lg.Fatal(logger, "--interval should be positive")
 	}
 
 	connectTimeout := *httpConnectTimeout
 	if int64(connectTimeout) <= 0 {
-		fatal("--http-client-connect-timeout should be positive")
+		lg.Fatal(logger, "--http-client-connect-timeout should be positive")
 	}
 
 	requestTimeout := *httpRequestTimeout
 	if int64(requestTimeout) <= 0 {
-		fatal("--http-client-request-timeout should be positive")
+		lg.Fatal(logger, "--http-client-request-timeout should be positive")
 	}
 
 	if countNum.isSet && countNum.value <= 0 {
-		fatal("--count should be positive")
+		lg.Fatal(logger, "--count should be positive")
 	}
 
 	if len(nsqdHTTPAddrs) == 0 && len(lookupdHTTPAddrs) == 0 {
-		fatal("--nsqd-http-address or --lookupd-http-address required")
+		lg.Fatal(logger, "--nsqd-http-address or --lookupd-http-address required")
 	}
 	if len(nsqdHTTPAddrs) > 0 && len(lookupdHTTPAddrs) > 0 {
-		fatal("use --nsqd-http-address or --lookupd-http-address not both")
+		lg.Fatal(logger, "use --nsqd-http-address or --lookupd-http-address not both")
 	}
 
 	if err := checkAddrs(nsqdHTTPAddrs); err != nil {
-		fatal("invalid --nsqd-http-address", "error", err)
+		lg.Fatal(logger, "invalid --nsqd-http-address", "error", err)
 	}
 
 	if err := checkAddrs(lookupdHTTPAddrs); err != nil {
-		fatal("invalid --lookupd-http-address", "error", err)
+		lg.Fatal(logger, "invalid --lookupd-http-address", "error", err)
 	}
 
 	termChan := make(chan os.Signal, 1)
 	signal.Notify(termChan, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 
-	go statLoop(intvl, connectTimeout, requestTimeout, *topic, *channel, nsqdHTTPAddrs, lookupdHTTPAddrs)
+	go statLoop(logger, intvl, connectTimeout, requestTimeout, *topic, *channel, nsqdHTTPAddrs, lookupdHTTPAddrs)
 
 	<-termChan
-}
-
-func fatal(msg string, args ...any) {
-	lg.Fatal(slog.Default(), msg, args...)
 }

@@ -60,26 +60,30 @@ func flagSet() *flag.FlagSet {
 }
 
 func main() {
+	// used until the logging options are known
+	logger := lg.NewText(os.Stderr, "[nsq_to_file] ", slog.LevelInfo)
+
 	fs := flagSet()
 	if err := fs.Parse(os.Args[1:]); err != nil {
-		fatal("failed to parse flags", "error", err)
+		lg.Fatal(logger, "failed to parse flags", "error", err)
 	}
 
 	opts := NewOptions()
 	options.Resolve(opts, fs, nil)
 
-	// an invalid level is reported once there is a logger to report it with
-	logLevel, levelErr := lg.ParseLogLevel(opts.LogLevel)
-	logger, err := lg.SetDefault(opts.LogFormat, opts.LogPrefix, logLevel)
+	logLevel, err := lg.ParseLogLevel(opts.LogLevel)
 	if err != nil {
-		fatal("--log-format is invalid", "error", err)
+		lg.Fatal(logger, "--log-level is invalid", "error", err)
 	}
-	if levelErr != nil {
-		fatal("--log-level is invalid", "error", levelErr)
+	configured, err := lg.New(os.Stderr, opts.LogFormat, opts.LogPrefix, logLevel)
+	if err != nil {
+		lg.Fatal(logger, "--log-format is invalid", "error", err)
 	}
+	logger = configured
+	lg.CaptureStdLog(logger)
 
 	if args := fs.Args(); len(args) > 0 {
-		fatal("unknown arguments", "arguments", args)
+		lg.Fatal(logger, "unknown arguments", "arguments", args)
 	}
 
 	if fs.Lookup("version").Value.(flag.Getter).Get().(bool) {
@@ -88,34 +92,34 @@ func main() {
 	}
 
 	if opts.Channel == "" {
-		fatal("--channel is required")
+		lg.Fatal(logger, "--channel is required")
 	}
 
 	if opts.HTTPClientConnectTimeout <= 0 {
-		fatal("--http-client-connect-timeout should be positive")
+		lg.Fatal(logger, "--http-client-connect-timeout should be positive")
 	}
 
 	if opts.HTTPClientRequestTimeout <= 0 {
-		fatal("--http-client-request-timeout should be positive")
+		lg.Fatal(logger, "--http-client-request-timeout should be positive")
 	}
 
 	if len(opts.NSQDTCPAddrs) == 0 && len(opts.NSQLookupdHTTPAddrs) == 0 {
-		fatal("--nsqd-tcp-address or --lookupd-http-address required")
+		lg.Fatal(logger, "--nsqd-tcp-address or --lookupd-http-address required")
 	}
 	if len(opts.NSQDTCPAddrs) != 0 && len(opts.NSQLookupdHTTPAddrs) != 0 {
-		fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
+		lg.Fatal(logger, "use --nsqd-tcp-address or --lookupd-http-address not both")
 	}
 
 	if opts.GZIPLevel < 1 || opts.GZIPLevel > 9 {
-		fatal("invalid --gzip-level value, should be 1-9", "value", opts.GZIPLevel)
+		lg.Fatal(logger, "invalid --gzip-level value, should be 1-9", "value", opts.GZIPLevel)
 	}
 
 	if len(opts.Topics) == 0 && len(opts.TopicPattern) == 0 {
-		fatal("--topic or --topic-pattern required")
+		lg.Fatal(logger, "--topic or --topic-pattern required")
 	}
 
 	if len(opts.Topics) == 0 && len(opts.NSQLookupdHTTPAddrs) == 0 {
-		fatal("--lookupd-http-address must be specified when no --topic specified")
+		lg.Fatal(logger, "--lookupd-http-address must be specified when no --topic specified")
 	}
 
 	if opts.WorkDir == "" {
@@ -126,7 +130,7 @@ func main() {
 	cfgFlag := nsq.ConfigFlag{Config: cfg}
 	for _, opt := range opts.ConsumerOpts {
 		if err := cfgFlag.Set(opt); err != nil {
-			fatal("invalid --consumer-opt", "error", err)
+			lg.Fatal(logger, "invalid --consumer-opt", "error", err)
 		}
 	}
 	cfg.UserAgent = fmt.Sprintf("nsq_to_file/%s go-nsq/%s", version.Binary, nsq.VERSION)
@@ -140,8 +144,4 @@ func main() {
 
 	discoverer := newTopicDiscoverer(logger, opts, cfg, hupChan, termChan)
 	discoverer.run()
-}
-
-func fatal(msg string, args ...any) {
-	lg.Fatal(slog.Default(), msg, args...)
 }

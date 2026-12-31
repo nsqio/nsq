@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
+	"log"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -52,6 +54,33 @@ func TestWithLevel(t *testing.T) {
 func TestInvalidFormat(t *testing.T) {
 	_, err := New(io.Discard, "xml", "", INFO)
 	test.NotNil(t, err)
+}
+
+func TestCaptureStdLog(t *testing.T) {
+	defer func(w io.Writer, flags int, prefix string) {
+		log.SetOutput(w)
+		log.SetFlags(flags)
+		log.SetPrefix(prefix)
+	}(log.Writer(), log.Flags(), log.Prefix())
+
+	var buf bytes.Buffer
+	logger, err := New(&buf, FormatJSON, "", INFO)
+	test.Nil(t, err)
+	CaptureStdLog(logger)
+	log.Printf("status %d", 1)
+
+	var r map[string]string
+	test.Nil(t, json.Unmarshal(buf.Bytes(), &r))
+	test.Equal(t, "INFO", r["level"])
+	test.Equal(t, "status 1", r["msg"])
+}
+
+func TestFlags(t *testing.T) {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	Flags(fs, "[test] ")
+	test.Nil(t, fs.Parse([]string{"--log-format=json", "--log-level=warn"}))
+	test.NotNil(t, fs.Parse([]string{"--log-format=xml"}))
 }
 
 func TestTextFormat(t *testing.T) {

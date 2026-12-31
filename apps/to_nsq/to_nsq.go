@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -40,17 +39,14 @@ func main() {
 	setupLogging := lg.Flags(flag.CommandLine, "[to_nsq] ")
 	flag.Parse()
 
-	logger, err := setupLogging()
-	if err != nil {
-		fatal("--log-format is invalid", "error", err)
-	}
+	logger := setupLogging()
 
 	if len(*topic) == 0 {
-		fatal("--topic required")
+		lg.Fatal(logger, "--topic required")
 	}
 
 	if len(*delimiter) != 1 {
-		fatal("--delimiter must be a single byte")
+		lg.Fatal(logger, "--delimiter must be a single byte")
 	}
 
 	stopChan := make(chan bool)
@@ -66,13 +62,13 @@ func main() {
 	for _, addr := range destNsqdTCPAddrs {
 		producer, err := nsq.NewProducer(addr, cfg)
 		if err != nil {
-			fatal("failed to create nsq.Producer", "error", err)
+			lg.Fatal(logger, "failed to create nsq.Producer", "error", err)
 		}
 		producers[addr] = producer
 	}
 
 	if len(producers) == 0 {
-		fatal("--nsqd-tcp-address required")
+		lg.Fatal(logger, "--nsqd-tcp-address required")
 	}
 
 	throttleEnabled := *rate >= 1
@@ -114,7 +110,7 @@ func main() {
 			}
 			if err != nil {
 				if err != io.EOF {
-					fatal("failed to publish", "error", err)
+					lg.Fatal(logger, "failed to publish", "error", err)
 				}
 				close(stopChan)
 				break
@@ -155,8 +151,4 @@ func readAndPublish(r *bufio.Reader, delim byte, producers map[string]*nsq.Produ
 	}
 
 	return readErr
-}
-
-func fatal(msg string, args ...any) {
-	lg.Fatal(slog.Default(), msg, args...)
 }

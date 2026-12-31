@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"hash/crc32"
 	"io"
+	"log"
 	"log/slog"
 	"os"
 	"time"
@@ -116,12 +117,12 @@ func (o Options) HasExperiment(e Experiment) bool {
 func NewOptions() *Options {
 	hostname, err := os.Hostname()
 	if err != nil {
-		lg.Fatal(slog.Default(), "failed to generate default node ID", "error", err)
+		log.Fatal(err)
 	}
 
 	h := md5.New()
 	if _, err := io.WriteString(h, hostname); err != nil {
-		lg.Fatal(slog.Default(), "failed to generate default node ID", "error", err)
+		log.Fatal(err)
 	}
 	defaultID := int64(crc32.ChecksumIEEE(h.Sum(nil)) % 1024)
 

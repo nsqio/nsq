@@ -35,6 +35,7 @@ func init() {
 }
 
 type TailHandler struct {
+	logger        *slog.Logger
 	topicName     string
 	totalMessages int
 	messagesShown int
@@ -46,21 +47,21 @@ func (th *TailHandler) HandleMessage(m *nsq.Message) error {
 	if *printTopic {
 		_, err := os.Stdout.WriteString(th.topicName)
 		if err != nil {
-			fatal("failed to write to os.Stdout", "error", err)
+			lg.Fatal(th.logger, "failed to write to os.Stdout", "error", err)
 		}
 		_, err = os.Stdout.WriteString(" | ")
 		if err != nil {
-			fatal("failed to write to os.Stdout", "error", err)
+			lg.Fatal(th.logger, "failed to write to os.Stdout", "error", err)
 		}
 	}
 
 	_, err := os.Stdout.Write(m.Body)
 	if err != nil {
-		fatal("failed to write to os.Stdout", "error", err)
+		lg.Fatal(th.logger, "failed to write to os.Stdout", "error", err)
 	}
 	_, err = os.Stdout.WriteString("\n")
 	if err != nil {
-		fatal("failed to write to os.Stdout", "error", err)
+		lg.Fatal(th.logger, "failed to write to os.Stdout", "error", err)
 	}
 	if th.totalMessages > 0 && th.messagesShown >= th.totalMessages {
 		os.Exit(0)
@@ -80,23 +81,20 @@ func main() {
 		return
 	}
 
-	logger, err := setupLogging()
-	if err != nil {
-		fatal("--log-format is invalid", "error", err)
-	}
+	logger := setupLogging()
 
 	if *channel == "" {
 		*channel = fmt.Sprintf("tail%06d#ephemeral", rand.Int()%999999)
 	}
 
 	if len(nsqdTCPAddrs) == 0 && len(lookupdHTTPAddrs) == 0 {
-		fatal("--nsqd-tcp-address or --lookupd-http-address required")
+		lg.Fatal(logger, "--nsqd-tcp-address or --lookupd-http-address required")
 	}
 	if len(nsqdTCPAddrs) > 0 && len(lookupdHTTPAddrs) > 0 {
-		fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
+		lg.Fatal(logger, "use --nsqd-tcp-address or --lookupd-http-address not both")
 	}
 	if len(topics) == 0 {
-		fatal("--topic required")
+		lg.Fatal(logger, "--topic required")
 	}
 
 	sigChan := make(chan os.Signal, 1)
@@ -117,19 +115,19 @@ func main() {
 
 		consumer, err := nsq.NewConsumer(topics[i], *channel, cfg)
 		if err != nil {
-			fatal("failed to create consumer", "topic", topics[i], "error", err)
+			lg.Fatal(logger, "failed to create consumer", "topic", topics[i], "error", err)
 		}
 
-		consumer.AddHandler(&TailHandler{topicName: topics[i], totalMessages: *totalMessages})
+		consumer.AddHandler(&TailHandler{logger: logger, topicName: topics[i], totalMessages: *totalMessages})
 
 		err = consumer.ConnectToNSQDs(nsqdTCPAddrs)
 		if err != nil {
-			fatal("failed to connect to nsqd", "error", err)
+			lg.Fatal(logger, "failed to connect to nsqd", "error", err)
 		}
 
 		err = consumer.ConnectToNSQLookupds(lookupdHTTPAddrs)
 		if err != nil {
-			fatal("failed to connect to nsqlookupd", "error", err)
+			lg.Fatal(logger, "failed to connect to nsqlookupd", "error", err)
 		}
 
 		consumers = append(consumers, consumer)
@@ -143,8 +141,4 @@ func main() {
 	for _, consumer := range consumers {
 		<-consumer.StopChan
 	}
-}
-
-func fatal(msg string, args ...any) {
-	lg.Fatal(slog.Default(), msg, args...)
 }

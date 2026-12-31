@@ -1,6 +1,7 @@
 package nsqlookupd
 
 import (
+	"log"
 	"log/slog"
 	"os"
 	"time"
@@ -25,7 +26,7 @@ type Options struct {
 func NewOptions() *Options {
 	hostname, err := os.Hostname()
 	if err != nil {
-		lg.Fatal(slog.Default(), "failed to get hostname", "error", err)
+		log.Fatal(err)
 	}
 
 	return &Options{

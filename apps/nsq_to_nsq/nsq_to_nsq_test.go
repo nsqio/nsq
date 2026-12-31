@@ -70,6 +70,7 @@ func TestJSONFilter(t *testing.T) {
 				producers:        map[string]*nsq.Producer{addr: producer},
 				mode:             ModeHostPool,
 				hostPool:         hostpool.New([]string{addr}),
+				logger:           test.NewTestLogger(t),
 				respChan:         make(chan *nsq.ProducerTransaction, 1),
 				perAddressStatus: map[string]*timer_metrics.TimerMetrics{addr: timer_metrics.NewTimerMetrics(0, "")},
 				timermetrics:     timer_metrics.NewTimerMetrics(0, ""),

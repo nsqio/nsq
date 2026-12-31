@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"os"
 	"strings"
@@ -85,7 +86,7 @@ func ParseLogLevel(levelstr string) (LogLevel, error) {
 func New(w io.Writer, format string, prefix string, level slog.Leveler) (*slog.Logger, error) {
 	switch format {
 	case "", FormatText:
-		return slog.New(newTextHandler(w, prefix, level)), nil
+		return NewText(w, prefix, level), nil
 	case FormatJSON:
 		logger := slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
 			Level:       level,
@@ -96,33 +97,48 @@ func New(w io.Writer, format string, prefix string, level slog.Leveler) (*slog.L
 		}
 		return logger, nil
 	}
-	return nil, fmt.Errorf("invalid log format '%s' (text, json)", format)
+	return nil, invalidFormat(format)
 }
 
-// SetDefault is like New, writing to stderr, and makes the returned logger the
-// default for both the log/slog and log packages. It is meant for binaries.
-//
-// An invalid format is returned as an error, after making a text logger the
-// default so that the error can be logged in the usual way.
-func SetDefault(format string, prefix string, level slog.Leveler) (*slog.Logger, error) {
-	logger, err := New(os.Stderr, format, prefix, level)
-	if err != nil {
-		slog.SetDefault(slog.New(newTextHandler(os.Stderr, prefix, level)))
-		return nil, err
-	}
-	slog.SetDefault(logger)
-	return logger, nil
+// NewText is New for the text format, which cannot fail
+func NewText(w io.Writer, prefix string, level slog.Leveler) *slog.Logger {
+	return slog.New(newTextHandler(w, prefix, level))
+}
+
+func invalidFormat(format string) error {
+	return fmt.Errorf("invalid log format '%s' (text, json)", format)
+}
+
+// CaptureStdLog sends what is written to the standard log package, as some
+// dependencies do, to logger at INFO. It is meant for binaries.
+func CaptureStdLog(logger *slog.Logger) {
+	log.SetFlags(0)
+	log.SetPrefix("")
+	log.SetOutput(slog.NewLogLogger(logger.Handler(), slog.LevelInfo).Writer())
 }
 
 // Flags registers --log-level, --log-prefix and --log-format on fs. Call the
-// returned function after parsing fs to apply them, with SetDefault.
-func Flags(fs *flag.FlagSet, defaultPrefix string) func() (*slog.Logger, error) {
+// returned function after parsing fs for a logger writing to stderr, which
+// also captures the standard log package.
+func Flags(fs *flag.FlagSet, defaultPrefix string) func() *slog.Logger {
 	level := INFO
+	format := FormatText
 	fs.Var(&level, "log-level", "set log verbosity: debug, info, warn, error, or fatal")
 	prefix := fs.String("log-prefix", defaultPrefix, "log message prefix")
-	format := fs.String("log-format", FormatText, "log output format: text or json")
-	return func() (*slog.Logger, error) {
-		return SetDefault(*format, *prefix, level)
+	fs.Func("log-format", "log output format: text or json (default text)", func(s string) error {
+		if s != FormatText && s != FormatJSON {
+			return invalidFormat(s)
+		}
+		format = s
+		return nil
+	})
+	return func() *slog.Logger {
+		logger, err := New(os.Stderr, format, *prefix, level)
+		if err != nil {
+			panic(err) // the flag only accepts valid formats
+		}
+		CaptureStdLog(logger)
+		return logger
 	}
 }
 

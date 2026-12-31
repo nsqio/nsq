@@ -40,16 +40,16 @@ func nsqlookupdFlagSet(opts *nsqlookupd.Options) *flag.FlagSet {
 }
 
 type program struct {
+	logger     *slog.Logger
 	once       sync.Once
 	nsqlookupd *nsqlookupd.NSQLookupd
 }
 
 func main() {
-	setDefaultLogger(lg.FormatText, "[nsqlookupd] ")
-
-	prg := &program{}
+	// used until the logging options are known
+	prg := &program{logger: lg.NewText(os.Stderr, "[nsqlookupd] ", slog.LevelDebug)}
 	if err := svc.Run(prg, syscall.SIGINT, syscall.SIGTERM); err != nil {
-		logFatal("failed to run service", "error", err)
+		lg.Fatal(prg.logger, "failed to run service", "error", err)
 	}
 }
 
@@ -75,23 +75,26 @@ func (p *program) Start() error {
 	}
 
 	// errors reading the config file use the format asked for on the command line
-	setDefaultLogger(flagSet.Lookup("log-format").Value.String(), flagSet.Lookup("log-prefix").Value.String())
+	p.setLogger(flagSet.Lookup("log-format").Value.String(), flagSet.Lookup("log-prefix").Value.String())
 
 	var cfg config
 	configFile := flagSet.Lookup("config").Value.String()
 	if configFile != "" {
 		_, err := toml.DecodeFile(configFile, &cfg)
 		if err != nil {
-			logFatal("failed to load config file", "path", configFile, "error", err)
+			lg.Fatal(p.logger, "failed to load config file", "path", configFile, "error", err)
 		}
 	}
-	cfg.Validate()
+	if err := cfg.Validate(); err != nil {
+		lg.Fatal(p.logger, "invalid config file", "error", err)
+	}
 
 	options.Resolve(opts, flagSet, cfg)
-	opts.Logger = setDefaultLogger(opts.LogFormat, opts.LogPrefix)
+	p.setLogger(opts.LogFormat, opts.LogPrefix)
+	opts.Logger = p.logger
 	nsqlookupd, err := nsqlookupd.New(opts)
 	if err != nil {
-		logFatal("failed to instantiate nsqlookupd", "error", err)
+		lg.Fatal(p.logger, "failed to instantiate nsqlookupd", "error", err)
 	}
 	p.nsqlookupd = nsqlookupd
 
@@ -99,7 +102,7 @@ func (p *program) Start() error {
 		err := p.nsqlookupd.Main()
 		if err != nil {
 			if stopErr := p.Stop(); stopErr != nil {
-				logFatal("failed to stop nsqlookupd", "error", stopErr)
+				lg.Fatal(p.logger, "failed to stop nsqlookupd", "error", stopErr)
 			}
 			os.Exit(1)
 		}
@@ -115,16 +118,13 @@ func (p *program) Stop() error {
 	return nil
 }
 
-// setDefaultLogger configures the logger used by this process
-func setDefaultLogger(format string, prefix string) *slog.Logger {
+// setLogger replaces p.logger with one configured by the logging options
+func (p *program) setLogger(format string, prefix string) {
 	// opts.LogLevel is applied by nsqlookupd, as it can change at runtime
-	logger, err := lg.SetDefault(format, prefix, slog.LevelDebug)
+	logger, err := lg.New(os.Stderr, format, prefix, slog.LevelDebug)
 	if err != nil {
-		logFatal("failed to configure logging", "error", err)
+		lg.Fatal(p.logger, "failed to configure logging", "error", err)
 	}
-	return logger
-}
-
-func logFatal(msg string, args ...any) {
-	lg.Fatal(slog.Default(), msg, args...)
+	lg.CaptureStdLog(logger)
+	p.logger = logger
 }

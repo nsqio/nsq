@@ -42,7 +42,9 @@ func TestConfigFlagParsing(t *testing.T) {
 	}
 	cfg["log_level"] = "debug"
 	cfg["log_format"] = "json"
-	cfg.Validate()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("%s", err)
+	}
 
 	options.Resolve(opts, flagSet, cfg)
 	_, err = nsqd.New(opts)
