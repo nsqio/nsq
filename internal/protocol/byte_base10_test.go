@@ -49,6 +49,9 @@ func TestByteToBase10Invalid(t *testing.T) {
 		{"positive sign", "+1"},
 		{"decimal point", "1.5"},
 		{"newline", "123\n"},
+		{"max uint64 + 1", "18446744073709551616"},
+		{"overflow multiply", "18446744073709551620"},
+		{"overflow extra digit", "184467440737095516150"},
 	}
 
 	for _, tt := range tests {
