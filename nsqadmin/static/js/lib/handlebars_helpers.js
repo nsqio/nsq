@@ -5,25 +5,22 @@ var Handlebars = require('hbsfy/runtime');
 var AppState = require('../app_state');
 
 var formatStatsdKey = function(metricType, key) {
-    var fullKey = key;
     var fmt;
 
     if (metricType === 'counter') {
         fmt = AppState.get('STATSD_COUNTER_FORMAT');
-        fullKey = fmt.replace(/%s/g, key);
     } else if (metricType === 'gauge') {
         fmt = AppState.get('STATSD_GAUGE_FORMAT');
-        fullKey = fmt.replace(/%s/g, key);
     }
 
-    return fullKey;
+    return fmt ? fmt.replace(/%s/g, key) : key;
 };
 
 var statsdPrefix = function(host) {
     var prefix = AppState.get('STATSD_PREFIX');
     var statsdHostKey = host.replace(/[\.:]/g, '_');
     prefix = prefix.replace(/%s/g, statsdHostKey);
-    if (prefix.substring(prefix.length, 1) !== '.') {
+    if (prefix && !prefix.endsWith('.')) {
         prefix += '.';
     }
     return prefix;
@@ -84,11 +81,11 @@ var genTargets = function(typ, node, ns1, ns2, key) {
             sanitizeGraphiteKey(ns2) + '.' + key);
         targets.push('sumSeries(' + fullKey + ')');
     } else if (typ === 'node') {
-        target = prefix + 'mem.' + key;
+        target = formatStatsdKey(metricType(key), prefix + 'mem.' + key);
         if (key === 'gc_runs') {
             target = 'movingAverage(' + target + ',45)';
         }
-        targets.push(formatStatsdKey(metricType(key), target));
+        targets.push(target);
     } else if (typ === 'e2e') {
         targets = _.map(ns1['percentiles'], function(p) {
             var t;
@@ -98,10 +95,11 @@ var genTargets = function(typ, node, ns1, ns2, key) {
             } else {
                 t = prefix + 'topic.' + ns1['topic'] + '.' + key + '_' + (p['quantile'] * 100);
             }
+            t = formatStatsdKey(metricType(key), t);
             if (node === '*') {
                 t = 'averageSeries(' + t + ')';
             }
-            return 'scale(' + formatStatsdKey(metricType(key), t) + ',0.000001)';
+            return 'scale(' + t + ',0.000001)';
         });
     } else if (typ === 'counter') {
         fullKey = formatStatsdKey(metricType(key), prefix + 'topic.*.channel.*.' + key);
