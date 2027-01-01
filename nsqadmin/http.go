@@ -352,12 +352,20 @@ func (s *httpServer) channelHandler(w http.ResponseWriter, req *http.Request, ps
 		messages = append(messages, pe.Error())
 	}
 
-	sort.Sort(clusterinfo.ClientStatsByNodeTopology{ClientStatsList: channelStats[channelName].Clients})
+	allNodesChannelStats, ok := channelStats[channelName]
+	if !ok {
+		// no nsqd has this channel
+		allNodesChannelStats = &clusterinfo.ChannelStats{
+			TopicName:   topicName,
+			ChannelName: channelName,
+		}
+	}
+	sort.Sort(clusterinfo.ClientStatsByNodeTopology{ClientStatsList: allNodesChannelStats.Clients})
 
 	return struct {
 		*clusterinfo.ChannelStats
 		Message string `json:"message"`
-	}{channelStats[channelName], maybeWarnMsg(messages)}, nil
+	}{allNodesChannelStats, maybeWarnMsg(messages)}, nil
 }
 
 func (s *httpServer) nodesHandler(w http.ResponseWriter, req *http.Request, ps httprouter.Params) (interface{}, error) {

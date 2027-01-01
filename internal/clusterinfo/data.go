@@ -627,7 +627,8 @@ func (c *ClusterInfo) GetNSQDStats(producers Producers,
 	}
 	wg.Wait()
 
-	if len(errs) == len(producers) {
+	// a topic can be registered in nsqlookupd before any nsqd produces it
+	if len(producers) > 0 && len(errs) == len(producers) {
 		return nil, nil, fmt.Errorf("failed to query any nsqd: %s", ErrList(errs))
 	}
 

@@ -288,6 +288,51 @@ func TestHTTPChannelGET(t *testing.T) {
 	test.Equal(t, 0, len(cs.Clients))
 }
 
+// topics and channels are in nsqlookupd before the first nsqd has them when they
+// are created in nsqadmin
+func TestHTTPNoProducersGET(t *testing.T) {
+	dataPath, nsqds, nsqlookupds, nsqadmin1 := bootstrapNSQCluster(t)
+	defer func() { _ = os.RemoveAll(dataPath) }()
+	defer nsqds[0].Exit()
+	defer nsqlookupds[0].Exit()
+	defer nsqadmin1.Exit()
+
+	lookupdTopic := "test_lookupd_only" + strconv.Itoa(int(time.Now().Unix()))
+	nsqlookupds[0].DB.AddRegistration(nsqlookupd.Registration{Category: "topic", Key: lookupdTopic})
+	nsqlookupds[0].DB.AddRegistration(nsqlookupd.Registration{Category: "channel", Key: lookupdTopic, SubKey: "ch"})
+
+	// exists on nsqd, but without the channel
+	nsqdTopic := "test_no_channel" + strconv.Itoa(int(time.Now().Unix()))
+	nsqds[0].GetTopic(nsqdTopic)
+	time.Sleep(100 * time.Millisecond)
+
+	get := func(path string, v interface{}) {
+		t.Helper()
+		resp, err := http.Get(fmt.Sprintf("http://%s/api/topics/%s", nsqadmin1.RealHTTPAddr(), path))
+		test.Nil(t, err)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		t.Logf("%s", body)
+		test.Equal(t, 200, resp.StatusCode)
+		test.Nil(t, json.Unmarshal(body, v))
+	}
+
+	ts := TopicStatsDoc{}
+	get(lookupdTopic, &ts)
+	test.Equal(t, lookupdTopic, ts.TopicName)
+	test.Equal(t, 0, len(ts.NodeStats))
+	test.Equal(t, "", ts.Message)
+
+	for _, topicName := range []string{lookupdTopic, nsqdTopic} {
+		cs := ChannelStatsDoc{}
+		get(topicName+"/ch", &cs)
+		test.Equal(t, topicName, cs.TopicName)
+		test.Equal(t, "ch", cs.ChannelName)
+		test.Equal(t, 0, len(cs.NodeStats))
+		test.Equal(t, "", cs.Message)
+	}
+}
+
 func TestHTTPNodesSingleGET(t *testing.T) {
 	dataPath, nsqds, nsqlookupds, nsqadmin1 := bootstrapNSQCluster(t)
 	defer func() { _ = os.RemoveAll(dataPath) }()
