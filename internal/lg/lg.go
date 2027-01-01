@@ -29,6 +29,9 @@ const (
 	FormatJSON = "json"
 )
 
+// PrefixUsage is the help text of --log-prefix
+const PrefixUsage = `log message prefix; JSON output records it, without brackets, as "app"`
+
 // LogLevel is the value of --log-level. It implements slog.Leveler.
 type LogLevel int
 
@@ -92,8 +95,8 @@ func New(w io.Writer, format string, prefix string, level slog.Leveler) (*slog.L
 			Level:       level,
 			ReplaceAttr: replaceFatal,
 		}))
-		if prefix = strings.TrimSpace(prefix); prefix != "" {
-			logger = logger.With("prefix", prefix)
+		if app := appName(prefix); app != "" {
+			logger = logger.With("app", app)
 		}
 		return logger, nil
 	}
@@ -103,6 +106,18 @@ func New(w io.Writer, format string, prefix string, level slog.Leveler) (*slog.L
 // NewText is New for the text format, which cannot fail
 func NewText(w io.Writer, prefix string, level slog.Leveler) *slog.Logger {
 	return slog.New(newTextHandler(w, prefix, level))
+}
+
+// appName is prefix without the padding and brackets which set it apart in the
+// text format, so that "[nsqd] " is "nsqd"
+func appName(prefix string) string {
+	name := strings.TrimSpace(prefix)
+	inner, opened := strings.CutPrefix(name, "[")
+	inner, closed := strings.CutSuffix(inner, "]")
+	if opened && closed && !strings.ContainsAny(inner, "[]") {
+		return strings.TrimSpace(inner)
+	}
+	return name
 }
 
 func invalidFormat(format string) error {
@@ -124,7 +139,7 @@ func Flags(fs *flag.FlagSet, defaultPrefix string) func() *slog.Logger {
 	level := INFO
 	format := FormatText
 	fs.Var(&level, "log-level", "set log verbosity: debug, info, warn, error, or fatal")
-	prefix := fs.String("log-prefix", defaultPrefix, "log message prefix")
+	prefix := fs.String("log-prefix", defaultPrefix, PrefixUsage)
 	fs.Func("log-format", "log output format: text or json (default text)", func(s string) error {
 		if s != FormatText && s != FormatJSON {
 			return invalidFormat(s)

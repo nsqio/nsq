@@ -23,7 +23,7 @@ func flagSet() *flag.FlagSet {
 
 	fs.Bool("version", false, "print version string")
 	fs.String("log-level", "info", "set log verbosity: debug, info, warn, error, or fatal")
-	fs.String("log-prefix", "[nsq_to_file] ", "log message prefix")
+	fs.String("log-prefix", "[nsq_to_file] ", lg.PrefixUsage)
 	fs.String("log-format", lg.FormatText, "log output format: text or json")
 
 	fs.String("channel", "nsq_to_file", "nsq channel")

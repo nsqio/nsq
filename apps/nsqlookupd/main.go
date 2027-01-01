@@ -25,7 +25,7 @@ func nsqlookupdFlagSet(opts *nsqlookupd.Options) *flag.FlagSet {
 
 	logLevel := opts.LogLevel
 	flagSet.Var(&logLevel, "log-level", "set log verbosity: debug, info, warn, error, or fatal")
-	flagSet.String("log-prefix", "[nsqlookupd] ", "log message prefix")
+	flagSet.String("log-prefix", "[nsqlookupd] ", lg.PrefixUsage)
 	flagSet.String("log-format", opts.LogFormat, "log output format: text or json")
 	flagSet.Bool("verbose", false, "[deprecated] has no effect, use --log-level")
 

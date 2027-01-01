@@ -114,6 +114,21 @@ func TestTextFormat(t *testing.T) {
 	}
 }
 
+func TestAppName(t *testing.T) {
+	for prefix, expected := range map[string]string{
+		"[nsqd] ":     "nsqd",
+		"nsqd-a: ":    "nsqd-a:",
+		" [ nsqd ] ":  "nsqd",
+		"[a] [b] ":    "[a] [b]",
+		"[unclosed ":  "[unclosed",
+		"prod [east]": "prod [east]",
+		"[] ":         "",
+		"":            "",
+	} {
+		test.Equal(t, expected, appName(prefix))
+	}
+}
+
 func TestJSONFormat(t *testing.T) {
 	var buf bytes.Buffer
 	logger, err := New(&buf, FormatJSON, "[nsqd] ", DEBUG)
@@ -130,7 +145,7 @@ func TestJSONFormat(t *testing.T) {
 		test.Equal(t, name, r["level"])
 		test.Equal(t, "topic created", r["msg"])
 		test.Equal(t, "events", r["topic"])
-		test.Equal(t, "[nsqd]", r["prefix"])
+		test.Equal(t, "nsqd", r["app"])
 		test.NotEqual(t, "", r["time"])
 	}
 }
