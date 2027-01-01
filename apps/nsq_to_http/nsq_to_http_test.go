@@ -4,8 +4,12 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	"github.com/nsqio/nsq/internal/test"
 )
 
 func TestParseCustomHeaders(t *testing.T) {
@@ -55,4 +59,29 @@ func TestParseCustomHeaders(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPublishCustomHeaders(t *testing.T) {
+	var got *http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		got = req
+	}))
+	defer srv.Close()
+
+	httpclient = srv.Client()
+	validCustomHeaders = map[string]string{"host": "hooks.example.com", "X-Token": "abc"}
+	defer func() {
+		httpclient = nil
+		validCustomHeaders = nil
+	}()
+
+	test.Nil(t, (&PostPublisher{}).Publish(srv.URL, []byte("msg")))
+	test.Equal(t, "POST", got.Method)
+	test.Equal(t, "hooks.example.com", got.Host)
+	test.Equal(t, "abc", got.Header.Get("X-Token"))
+
+	test.Nil(t, (&GetPublisher{}).Publish(srv.URL+"/?d=%s", []byte("msg")))
+	test.Equal(t, "GET", got.Method)
+	test.Equal(t, "hooks.example.com", got.Host)
+	test.Equal(t, "abc", got.Header.Get("X-Token"))
 }
