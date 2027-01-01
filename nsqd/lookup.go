@@ -39,14 +39,16 @@ func connectCallback(n *NSQD, hostname string) func(*lookupPeer) {
 			return
 		}
 
-		err = json.Unmarshal(resp, &lp.Info)
+		info := lp.getInfo()
+		err = json.Unmarshal(resp, &info)
+		lp.setInfo(info)
 		if err != nil {
 			n.logf(LOG_ERROR, "LOOKUPD(%s): parsing response - %s", lp, resp)
 			_ = lp.Close()
 			return
 		}
-		n.logf(LOG_INFO, "LOOKUPD(%s): peer info %+v", lp, lp.Info)
-		if lp.Info.BroadcastAddress == "" {
+		n.logf(LOG_INFO, "LOOKUPD(%s): peer info %+v", lp, info)
+		if info.BroadcastAddress == "" {
 			n.logf(LOG_ERROR, "LOOKUPD(%s): no broadcast address", lp)
 		}
 
@@ -196,10 +198,11 @@ func (n *NSQD) lookupdHTTPAddrs() []string {
 		return nil
 	}
 	for _, lp := range lookupPeers.([]*lookupPeer) {
-		if len(lp.Info.BroadcastAddress) <= 0 {
+		info := lp.getInfo()
+		if len(info.BroadcastAddress) <= 0 {
 			continue
 		}
-		addr := net.JoinHostPort(lp.Info.BroadcastAddress, strconv.Itoa(lp.Info.HTTPPort))
+		addr := net.JoinHostPort(info.BroadcastAddress, strconv.Itoa(info.HTTPPort))
 		lookupHTTPAddrs = append(lookupHTTPAddrs, addr)
 	}
 	return lookupHTTPAddrs
