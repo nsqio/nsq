@@ -58,6 +58,44 @@ func TestE2eProcessingLatencyAggregateAddMin(t *testing.T) {
 	}
 }
 
+func TestE2eProcessingLatencyAggregateAddIdleNode(t *testing.T) {
+	// An idle node reports count 0 and a percentile value of 0; it must not
+	// change the merged minimum, regardless of merge order.
+	busy := decodeAggregate(t, `{"count":10,"percentiles":[{"quantile":0.99,"value":100}],"topic":"t","channel":"ch","host":"busy"}`)
+	idle := decodeAggregate(t, `{"count":0,"percentiles":[{"quantile":0.99,"value":0}],"topic":"t","channel":"ch","host":"idle"}`)
+
+	for _, tc := range []struct {
+		name  string
+		first *E2eProcessingLatencyAggregate
+		last  *E2eProcessingLatencyAggregate
+	}{
+		{name: "busy then idle", first: busy, last: idle},
+		{name: "idle then busy", first: idle, last: busy},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agg := &E2eProcessingLatencyAggregate{Topic: "t", Channel: "ch"}
+			agg.Add(tc.first)
+			agg.Add(tc.last)
+			if len(agg.Percentiles) != 1 {
+				t.Fatalf("expected 1 percentile, got %d", len(agg.Percentiles))
+			}
+			p := agg.Percentiles[0]
+			if p["min"] != 100 {
+				t.Errorf("min = %v, want 100", p["min"])
+			}
+			if p["max"] != 100 {
+				t.Errorf("max = %v, want 100", p["max"])
+			}
+			if p["average"] != 100 {
+				t.Errorf("average = %v, want 100", p["average"])
+			}
+			if p["count"] != 10 {
+				t.Errorf("count = %v, want 10", p["count"])
+			}
+		})
+	}
+}
+
 func TestE2eProcessingLatencyAggregateAddMultiPercentile(t *testing.T) {
 	// Different nodes can publish different percentile sets; each merged
 	// percentile keeps its own min/max/count.
