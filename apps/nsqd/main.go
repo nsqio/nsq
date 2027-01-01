@@ -54,6 +54,10 @@ func (p *program) Init(env svc.Environment) error {
 	options.Resolve(opts, flagSet, cfg)
 	applyBackwardCompatibility(opts, flagSet, cfg)
 
+	if err := opts.Validate(); err != nil {
+		logFatal("%s", err)
+	}
+
 	nsqd, err := nsqd.New(opts)
 	if err != nil {
 		logFatal("failed to instantiate nsqd - %s", err)
@@ -94,6 +98,12 @@ func (p *program) Stop() error {
 }
 
 func (p *program) Handle(s os.Signal) error {
+	if s == syscall.SIGTERM {
+		// depending on --sigterm-mode this exits or starts draining; either way
+		// the service stops once the nsqd context is canceled
+		p.nsqd.TermSignal()
+		return nil
+	}
 	return svc.ErrStop
 }
 
