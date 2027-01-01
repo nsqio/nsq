@@ -65,13 +65,22 @@ func (e *E2eProcessingLatencyAggregate) Add(e2 *E2eProcessingLatencyAggregate) {
 			}
 		}
 		if i == -1 {
-			i = len(p)
-			e.Percentiles = append(p, make(map[string]float64))
-			p = e.Percentiles
-			p[i]["quantile"] = value["quantile"]
+			p = append(p, map[string]float64{
+				"quantile": value["quantile"],
+				"min":      value["min"],
+				"max":      value["max"],
+				"count":    value["count"],
+				"average":  value["average"],
+			})
+			e.Percentiles = p
+			continue
 		}
 		p[i]["max"] = math.Max(value["max"], p[i]["max"])
-		p[i]["min"] = math.Min(value["max"], p[i]["max"])
+		// A node with no samples in its window reports count 0 and min 0;
+		// ignore it so an idle node does not pull down the merged minimum.
+		if value["count"] > 0 && (p[i]["count"] == 0 || value["min"] < p[i]["min"]) {
+			p[i]["min"] = value["min"]
+		}
 		p[i]["count"] += value["count"]
 		if p[i]["count"] == 0 {
 			p[i]["average"] = 0
