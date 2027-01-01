@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -257,4 +258,92 @@ func TestChannelHealth(t *testing.T) {
 	err = resp.Body.Close()
 	test.Nil(t, err)
 	test.Equal(t, "OK", string(body))
+}
+
+func TestTouchAndProcessInFlightQueueConsistency(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	_, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	topic := nsqd.GetTopic("test_touch_inflight_race")
+	channel := topic.GetChannel("ch")
+
+	for round := 0; round < 50; round++ {
+		const batch = 200
+		msgs := make([]*Message, batch)
+		for i := 0; i < batch; i++ {
+			msg := NewMessage(topic.GenerateID(), []byte("payload"))
+			msgs[i] = msg
+			if err := channel.StartInFlightTimeout(msg, 1, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < batch; i++ {
+				_ = channel.TouchMessage(1, msgs[i].ID, time.Minute)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			channel.processInFlightQueue(time.Now().UnixNano())
+		}()
+		wg.Wait()
+
+		channel.inFlightMutex.Lock()
+		nMap := len(channel.inFlightMessages)
+		nPQ := len(channel.inFlightPQ)
+		channel.inFlightMutex.Unlock()
+		if nMap != nPQ {
+			t.Fatalf("round %d: in-flight map/heap mismatch: len(inFlightMessages)=%d len(inFlightPQ)=%d", round, nMap, nPQ)
+		}
+		_ = channel.Empty()
+	}
+}
+
+func TestFinishAndEmptyInFlightPanic(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	_, _, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+
+	topic := nsqd.GetTopic("test_finish_empty_panic")
+	channel := topic.GetChannel("ch")
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	panicked := true
+	defer func() {
+		close(stop)
+		if !panicked {
+			wg.Wait()
+			nsqd.Exit()
+		}
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = channel.Empty()
+			}
+		}
+	}()
+
+	for i := 0; i < 20000; i++ {
+		msg := NewMessage(topic.GenerateID(), []byte("payload"))
+		if err := channel.StartInFlightTimeout(msg, 1, time.Minute); err == nil {
+			_ = channel.FinishMessage(1, msg.ID)
+		}
+	}
+	panicked = false
 }

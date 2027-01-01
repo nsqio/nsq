@@ -396,11 +396,19 @@ func (c *Channel) PutMessageDeferred(msg *Message, timeout time.Duration) {
 
 // TouchMessage resets the timeout for an in-flight message
 func (c *Channel) TouchMessage(clientID int64, id MessageID, clientMsgTimeout time.Duration) error {
-	msg, err := c.popInFlightMessage(clientID, id)
-	if err != nil {
-		return err
+	c.inFlightMutex.Lock()
+	msg, ok := c.inFlightMessages[id]
+	if !ok {
+		c.inFlightMutex.Unlock()
+		return errors.New("ID not in flight")
 	}
-	c.removeFromInFlightPQ(msg)
+	if msg.clientID != clientID {
+		c.inFlightMutex.Unlock()
+		return errors.New("client does not own message")
+	}
+	if msg.index != -1 {
+		c.inFlightPQ.Remove(msg.index)
+	}
 
 	newTimeout := time.Now().Add(clientMsgTimeout)
 	if newTimeout.Sub(msg.deliveryTS) >=
@@ -410,11 +418,8 @@ func (c *Channel) TouchMessage(clientID int64, id MessageID, clientMsgTimeout ti
 	}
 
 	msg.pri = newTimeout.UnixNano()
-	err = c.pushInFlightMessage(msg)
-	if err != nil {
-		return err
-	}
-	c.addToInFlightPQ(msg)
+	c.inFlightPQ.Push(msg)
+	c.inFlightMutex.Unlock()
 	return nil
 }
 
@@ -424,7 +429,6 @@ func (c *Channel) FinishMessage(clientID int64, id MessageID) error {
 	if err != nil {
 		return err
 	}
-	c.removeFromInFlightPQ(msg)
 	if c.e2eProcessingLatencyStream != nil {
 		c.e2eProcessingLatencyStream.Insert(msg.Timestamp)
 	}
@@ -443,7 +447,6 @@ func (c *Channel) RequeueMessage(clientID int64, id MessageID, timeout time.Dura
 	if err != nil {
 		return err
 	}
-	c.removeFromInFlightPQ(msg)
 	atomic.AddUint64(&c.requeueCount, 1)
 
 	if timeout == 0 {
@@ -518,14 +521,17 @@ func (c *Channel) RemoveClient(clientID int64) {
 
 func (c *Channel) StartInFlightTimeout(msg *Message, clientID int64, timeout time.Duration) error {
 	now := time.Now()
+	c.inFlightMutex.Lock()
+	if _, ok := c.inFlightMessages[msg.ID]; ok {
+		c.inFlightMutex.Unlock()
+		return errors.New("ID already in flight")
+	}
 	msg.clientID = clientID
 	msg.deliveryTS = now
 	msg.pri = now.Add(timeout).UnixNano()
-	err := c.pushInFlightMessage(msg)
-	if err != nil {
-		return err
-	}
-	c.addToInFlightPQ(msg)
+	c.inFlightMessages[msg.ID] = msg
+	c.inFlightPQ.Push(msg)
+	c.inFlightMutex.Unlock()
 	return nil
 }
 
@@ -540,20 +546,7 @@ func (c *Channel) StartDeferredTimeout(msg *Message, timeout time.Duration) erro
 	return nil
 }
 
-// pushInFlightMessage atomically adds a message to the in-flight dictionary
-func (c *Channel) pushInFlightMessage(msg *Message) error {
-	c.inFlightMutex.Lock()
-	_, ok := c.inFlightMessages[msg.ID]
-	if ok {
-		c.inFlightMutex.Unlock()
-		return errors.New("ID already in flight")
-	}
-	c.inFlightMessages[msg.ID] = msg
-	c.inFlightMutex.Unlock()
-	return nil
-}
-
-// popInFlightMessage atomically removes a message from the in-flight dictionary
+// popInFlightMessage atomically removes a message from the in-flight dictionary and priority queue
 func (c *Channel) popInFlightMessage(clientID int64, id MessageID) (*Message, error) {
 	c.inFlightMutex.Lock()
 	msg, ok := c.inFlightMessages[id]
@@ -566,25 +559,11 @@ func (c *Channel) popInFlightMessage(clientID int64, id MessageID) (*Message, er
 		return nil, errors.New("client does not own message")
 	}
 	delete(c.inFlightMessages, id)
+	if msg.index != -1 {
+		c.inFlightPQ.Remove(msg.index)
+	}
 	c.inFlightMutex.Unlock()
 	return msg, nil
-}
-
-func (c *Channel) addToInFlightPQ(msg *Message) {
-	c.inFlightMutex.Lock()
-	c.inFlightPQ.Push(msg)
-	c.inFlightMutex.Unlock()
-}
-
-func (c *Channel) removeFromInFlightPQ(msg *Message) {
-	c.inFlightMutex.Lock()
-	if msg.index == -1 {
-		// this item has already been popped off the pqueue
-		c.inFlightMutex.Unlock()
-		return
-	}
-	c.inFlightPQ.Remove(msg.index)
-	c.inFlightMutex.Unlock()
 }
 
 func (c *Channel) pushDeferredMessage(item *pqueue.Item) error {
@@ -667,15 +646,18 @@ func (c *Channel) processInFlightQueue(t int64) bool {
 	for {
 		c.inFlightMutex.Lock()
 		msg, _ := c.inFlightPQ.PeekAndShift(t)
-		c.inFlightMutex.Unlock()
-
 		if msg == nil {
+			c.inFlightMutex.Unlock()
 			goto exit
 		}
-		dirty = true
+		_, ok := c.inFlightMessages[msg.ID]
+		if ok {
+			delete(c.inFlightMessages, msg.ID)
+		}
+		c.inFlightMutex.Unlock()
 
-		_, err := c.popInFlightMessage(msg.clientID, msg.ID)
-		if err != nil {
+		dirty = true
+		if !ok {
 			goto exit
 		}
 		atomic.AddUint64(&c.timeoutCount, 1)
@@ -685,7 +667,7 @@ func (c *Channel) processInFlightQueue(t int64) bool {
 		if ok {
 			client.TimedOutMessage()
 		}
-		err = c.put(msg)
+		err := c.put(msg)
 		if err != nil {
 			c.nsqd.logf(LOG_ERROR, "CHANNEL(%s): failed to requeue in-flight message - %s", c.name, err)
 			goto exit
