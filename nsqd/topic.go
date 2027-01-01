@@ -403,6 +403,10 @@ func (t *Topic) exit(deleted bool) error {
 	}
 	t.RUnlock()
 
+	// wait for any in-flight PutMessage/PutMessages calls before flushing and closing backend
+	t.Lock()
+	defer t.Unlock()
+
 	// write anything leftover to disk
 	err := t.flush()
 	if err != nil {
