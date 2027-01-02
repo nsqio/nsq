@@ -1,11 +1,8 @@
 package nsqd
 
-import (
-	"github.com/nsqio/nsq/internal/lg"
-)
+import "github.com/nsqio/nsq/internal/lg"
 
-type Logger lg.Logger
-
+// the values of Options.LogLevel
 const (
 	LOG_DEBUG = lg.DEBUG
 	LOG_INFO  = lg.INFO
@@ -13,8 +10,3 @@ const (
 	LOG_ERROR = lg.ERROR
 	LOG_FATAL = lg.FATAL
 )
-
-func (n *NSQD) logf(level lg.LogLevel, f string, args ...interface{}) {
-	opts := n.getOpts()
-	lg.Logf(opts.Logger, opts.LogLevel, level, f, args...)
-}

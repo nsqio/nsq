@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"crypto/tls"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -147,6 +148,7 @@ type clientV2 struct {
 
 	ID        int64
 	nsqd      *NSQD
+	logger    *slog.Logger
 	UserAgent string
 
 	// original connection
@@ -236,6 +238,10 @@ func newClientV2(id int64, conn net.Conn, nsqd *NSQD) *clientV2 {
 		pubCounts: make(map[string]uint64),
 	}
 	c.lenSlice = c.lenBuf[:]
+	c.logger = nsqd.logger
+	if conn != nil {
+		c.logger = c.logger.With("client", conn.RemoteAddr().String())
+	}
 	return c
 }
 
@@ -254,7 +260,7 @@ func (c *clientV2) Type() int {
 }
 
 func (c *clientV2) Identify(data identifyDataV2) error {
-	c.nsqd.logf(LOG_INFO, "[%s] IDENTIFY: %+v", c, data)
+	c.logger.Info("client identify", "identify", data)
 
 	c.metaLock.Lock()
 	c.ClientID = data.ClientID
@@ -423,7 +429,7 @@ func (c *clientV2) IsReadyForMessages() bool {
 	readyCount := atomic.LoadInt64(&c.ReadyCount)
 	inFlightCount := atomic.LoadInt64(&c.InFlightCount)
 
-	c.nsqd.logf(LOG_DEBUG, "[%s] state rdy: %4d inflt: %4d", c, readyCount, inFlightCount)
+	c.logger.Debug("client state", "ready", readyCount, "in_flight", inFlightCount)
 
 	if inFlightCount >= readyCount || readyCount <= 0 {
 		return false

@@ -1,17 +1,17 @@
 package protocol
 
 import (
+	"log/slog"
 	"net"
 	"testing"
 	"time"
 
-	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/test"
 )
 
 const testTimeout = 5 * time.Second
 
-func nopLogf(lvl lg.LogLevel, f string, args ...interface{}) {}
+var nopLogger = slog.New(slog.DiscardHandler)
 
 // recordingHandler reports every accepted connection on a channel and then
 // closes it, so a test can observe how many connections were dispatched.
@@ -37,7 +37,7 @@ func TestTCPServerDispatchesConnections(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- TCPServer(listener, handler, nopLogf)
+		done <- TCPServer(listener, handler, nopLogger)
 	}()
 
 	const numConns = 3
@@ -71,7 +71,7 @@ func TestTCPServerReturnsOnClosedListener(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- TCPServer(listener, handler, nopLogf)
+		done <- TCPServer(listener, handler, nopLogger)
 	}()
 
 	_ = listener.Close()
@@ -98,7 +98,7 @@ func TestTCPServerWaitsForHandlers(t *testing.T) {
 			started:  handlerStarted,
 			release:  releaseHandler,
 			finished: handlerFinished,
-		}, nopLogf)
+		}, nopLogger)
 	}()
 
 	conn, err := net.Dial("tcp", listener.Addr().String())

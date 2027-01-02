@@ -8,7 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"strconv"
@@ -20,6 +20,7 @@ import (
 	"github.com/bitly/timer_metrics"
 	"github.com/nsqio/go-nsq"
 	"github.com/nsqio/nsq/internal/app"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/protocol"
 	"github.com/nsqio/nsq/internal/version"
 )
@@ -64,6 +65,7 @@ type PublishHandler struct {
 	producers map[string]*nsq.Producer
 	mode      int
 	hostPool  hostpool.HostPool
+	logger    *slog.Logger
 	respChan  chan *nsq.ProducerTransaction
 
 	requireJSONValueParsed   bool
@@ -140,13 +142,13 @@ func (ph *PublishHandler) shouldPassMessage(js map[string]json.RawMessage) (bool
 	if !ok {
 		pass = false
 		if *requireJSONValue != "" {
-			log.Printf("ERROR: missing field to check required value")
+			ph.logger.Error("missing field to check required value", "field", *requireJSONField)
 			backoff = true
 		}
 	} else if *requireJSONValue != "" {
 		var v interface{}
 		if err := json.Unmarshal(rawValue, &v); err != nil {
-			log.Printf("ERROR: Unable to decode json value: %s", rawValue)
+			ph.logger.Error("unable to decode JSON value", "value", string(rawValue), "error", err)
 			return false, backoff
 		}
 		// if command-line argument can't convert to float, then it can't match a number
@@ -205,7 +207,7 @@ func (ph *PublishHandler) HandleMessage(m *nsq.Message, destinationTopic string)
 		var js map[string]json.RawMessage
 		err = json.Unmarshal(msgBody, &js)
 		if err != nil {
-			log.Printf("ERROR: Unable to decode json: %s", msgBody)
+			ph.logger.Error("unable to decode JSON", "body", string(msgBody), "error", err)
 			return nil
 		}
 
@@ -219,7 +221,7 @@ func (ph *PublishHandler) HandleMessage(m *nsq.Message, destinationTopic string)
 		msgBody, err = filterMessage(js, msgBody)
 
 		if err != nil {
-			log.Printf("ERROR: filterMessage() failed: %s", err)
+			ph.logger.Error("failed to filter message", "error", err)
 			return err
 		}
 	}
@@ -258,6 +260,7 @@ func main() {
 	flag.Var(&nsq.ConfigFlag{Config: cCfg}, "consumer-opt", "option to passthrough to nsq.Consumer (may be given multiple times, see http://godoc.org/github.com/nsqio/go-nsq#Config)")
 	flag.Var(&nsq.ConfigFlag{Config: pCfg}, "producer-opt", "option to passthrough to nsq.Producer (may be given multiple times, see http://godoc.org/github.com/nsqio/go-nsq#Config)")
 
+	setupLogging := lg.Flags(flag.CommandLine, "[nsq_to_nsq] ")
 	flag.Parse()
 
 	if *showVersion {
@@ -265,33 +268,35 @@ func main() {
 		return
 	}
 
+	logger := setupLogging()
+
 	if len(topics) == 0 || *channel == "" {
-		log.Fatal("--topic and --channel are required")
+		lg.Fatal(logger, "--topic and --channel are required")
 	}
 
 	for _, topic := range topics {
 		if !protocol.IsValidTopicName(topic) {
-			log.Fatal("--topic is invalid")
+			lg.Fatal(logger, "--topic is invalid")
 		}
 	}
 
 	if *destTopic != "" && !protocol.IsValidTopicName(*destTopic) {
-		log.Fatal("--destination-topic is invalid")
+		lg.Fatal(logger, "--destination-topic is invalid")
 	}
 
 	if !protocol.IsValidChannelName(*channel) {
-		log.Fatal("--channel is invalid")
+		lg.Fatal(logger, "--channel is invalid")
 	}
 
 	if len(nsqdTCPAddrs) == 0 && len(lookupdHTTPAddrs) == 0 {
-		log.Fatal("--nsqd-tcp-address or --lookupd-http-address required")
+		lg.Fatal(logger, "--nsqd-tcp-address or --lookupd-http-address required")
 	}
 	if len(nsqdTCPAddrs) > 0 && len(lookupdHTTPAddrs) > 0 {
-		log.Fatal("use --nsqd-tcp-address or --lookupd-http-address not both")
+		lg.Fatal(logger, "use --nsqd-tcp-address or --lookupd-http-address not both")
 	}
 
 	if len(destNsqdTCPAddrs) == 0 {
-		log.Fatal("--destination-nsqd-tcp-address required")
+		lg.Fatal(logger, "--destination-nsqd-tcp-address required")
 	}
 
 	switch *mode {
@@ -309,12 +314,14 @@ func main() {
 	cCfg.UserAgent = defaultUA
 	cCfg.MaxInFlight = *maxInFlight
 	pCfg.UserAgent = defaultUA
+	cCfg.Logger = logger
+	pCfg.Logger = logger
 
 	producers := make(map[string]*nsq.Producer)
 	for _, addr := range destNsqdTCPAddrs {
 		producer, err := nsq.NewProducer(addr, pCfg)
 		if err != nil {
-			log.Fatalf("failed creating producer %s", err)
+			lg.Fatal(logger, "failed creating producer", "error", err)
 		}
 		producers[addr] = producer
 	}
@@ -342,6 +349,7 @@ func main() {
 		producers:        producers,
 		mode:             selectedMode,
 		hostPool:         hostPool,
+		logger:           logger,
 		respChan:         make(chan *nsq.ProducerTransaction, len(destNsqdTCPAddrs)),
 		perAddressStatus: perAddressStatus,
 		timermetrics:     timer_metrics.NewTimerMetrics(*statusEvery, "[aggregate]:"),
@@ -351,7 +359,7 @@ func main() {
 		consumer, err := nsq.NewConsumer(topic, *channel, cCfg)
 		consumerList = append(consumerList, consumer)
 		if err != nil {
-			log.Fatal(err)
+			lg.Fatal(logger, "failed to create consumer", "topic", topic, "error", err)
 		}
 
 		publishTopic := topic
@@ -371,14 +379,14 @@ func main() {
 	for _, consumer := range consumerList {
 		err := consumer.ConnectToNSQDs(nsqdTCPAddrs)
 		if err != nil {
-			log.Fatal(err)
+			lg.Fatal(logger, "failed to connect to nsqd", "error", err)
 		}
 	}
 
 	for _, consumer := range consumerList {
 		err := consumer.ConnectToNSQLookupds(lookupdHTTPAddrs)
 		if err != nil {
-			log.Fatal(err)
+			lg.Fatal(logger, "failed to connect to nsqlookupd", "error", err)
 		}
 	}
 

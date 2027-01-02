@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,8 +15,7 @@ func (a *FloatArray) Set(param string) error {
 	for _, s := range strings.Split(param, ",") {
 		v, err := strconv.ParseFloat(s, 64)
 		if err != nil {
-			log.Fatalf("Could not parse: %s", s)
-			return nil
+			return fmt.Errorf("could not parse: %s", s)
 		}
 		*a = append(*a, v)
 	}

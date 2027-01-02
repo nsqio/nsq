@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 
@@ -30,9 +31,8 @@ func TestJSONFilter(t *testing.T) {
 	defer n.Exit()
 
 	addr := n.RealTCPAddr().String()
-	producer, err := nsq.NewProducer(addr, nsq.NewConfig())
+	producer, err := nsq.NewProducer(addr, quietConfig())
 	test.Nil(t, err)
-	producer.SetLogger(nil, nsq.LogLevelError)
 	defer producer.Stop()
 
 	defer func(fields app.StringArray, field string, value string) {
@@ -70,6 +70,7 @@ func TestJSONFilter(t *testing.T) {
 				producers:        map[string]*nsq.Producer{addr: producer},
 				mode:             ModeHostPool,
 				hostPool:         hostpool.New([]string{addr}),
+				logger:           test.NewTestLogger(t),
 				respChan:         make(chan *nsq.ProducerTransaction, 1),
 				perAddressStatus: map[string]*timer_metrics.TimerMetrics{addr: timer_metrics.NewTimerMetrics(0, "")},
 				timermetrics:     timer_metrics.NewTimerMetrics(0, ""),
@@ -87,9 +88,8 @@ func TestJSONFilter(t *testing.T) {
 			test.Nil(t, trans.Error)
 
 			bodies := make(chan string, 1)
-			consumer, err := nsq.NewConsumer(topicName, "ch", nsq.NewConfig())
+			consumer, err := nsq.NewConsumer(topicName, "ch", quietConfig())
 			test.Nil(t, err)
-			consumer.SetLogger(nil, nsq.LogLevelError)
 			consumer.AddHandler(nsq.HandlerFunc(func(m *nsq.Message) error {
 				bodies <- string(m.Body)
 				return nil
@@ -108,4 +108,11 @@ func TestJSONFilter(t *testing.T) {
 			}
 		})
 	}
+}
+
+// quietConfig discards the logging of go-nsq
+func quietConfig() *nsq.Config {
+	cfg := nsq.NewConfig()
+	cfg.Logger = slog.New(slog.DiscardHandler)
+	return cfg
 }

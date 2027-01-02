@@ -12,12 +12,13 @@ require (
 	github.com/judwhite/go-svc v1.2.1
 	github.com/julienschmidt/httprouter v1.3.0
 	github.com/mreiferson/go-options v1.0.0
-	github.com/nsqio/go-diskqueue v1.1.0
-	github.com/nsqio/go-nsq v1.1.0
+	github.com/nsqio/go-diskqueue v1.2.0
+	github.com/nsqio/go-nsq v1.1.1-0.20261229221351-b4b5ef0b10da
 )
 
 require (
 	github.com/stretchr/testify v1.11.1 // indirect
+	golang.org/x/sync v0.11.0 // indirect
 	golang.org/x/sys v0.45.0 // indirect
 )
 

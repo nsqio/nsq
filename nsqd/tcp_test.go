@@ -87,7 +87,7 @@ func TestTCPServerShutdownHangsOnSlowClient(t *testing.T) {
 		ln := newFakeListener()
 		serverDone := make(chan error, 1)
 		go func() {
-			serverDone <- protocol.TCPServer(ln, n.tcpServer, n.logf)
+			serverDone <- protocol.TCPServer(ln, n.tcpServer, n.logger)
 		}()
 
 		// connect but deliberately never send the 4-byte protocol magic

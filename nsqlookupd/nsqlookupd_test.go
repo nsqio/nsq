@@ -2,6 +2,7 @@ package nsqlookupd
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"testing"
 	"time"
@@ -70,7 +71,7 @@ func identify(t *testing.T, conn net.Conn) {
 	cmd, _ := nsq.Identify(ci)
 	_, err := cmd.WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 }
 
@@ -91,7 +92,7 @@ func TestBasicLookupd(t *testing.T) {
 
 	_, err := nsq.Register(topicName, "channel1").WriteTo(conn)
 	test.Nil(t, err)
-	v, err := nsq.ReadResponse(conn)
+	v, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	test.Equal(t, []byte("OK"), v)
 
@@ -168,7 +169,7 @@ func TestChannelUnregister(t *testing.T) {
 
 	_, err := nsq.Register(topicName, "ch1").WriteTo(conn)
 	test.Nil(t, err)
-	v, err := nsq.ReadResponse(conn)
+	v, err := nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	test.Equal(t, []byte("OK"), v)
 
@@ -180,7 +181,7 @@ func TestChannelUnregister(t *testing.T) {
 
 	_, err = nsq.UnRegister(topicName, "ch1").WriteTo(conn)
 	test.Nil(t, err)
-	v, err = nsq.ReadResponse(conn)
+	v, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 	test.Equal(t, []byte("OK"), v)
 
@@ -217,12 +218,12 @@ func TestTombstoneRecover(t *testing.T) {
 
 	_, err := nsq.Register(topicName, "channel1").WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 
 	_, err = nsq.Register(topicName2, "channel2").WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 
 	endpoint := fmt.Sprintf("http://%s/topic/tombstone?topic=%s&node=%s:%d",
@@ -266,7 +267,7 @@ func TestTombstoneUnregister(t *testing.T) {
 
 	_, err := nsq.Register(topicName, "channel1").WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 
 	endpoint := fmt.Sprintf("http://%s/topic/tombstone?topic=%s&node=%s:%d",
@@ -283,7 +284,7 @@ func TestTombstoneUnregister(t *testing.T) {
 
 	_, err = nsq.UnRegister(topicName, "").WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 
 	time.Sleep(55 * time.Millisecond)
@@ -312,7 +313,7 @@ func TestInactiveNodes(t *testing.T) {
 
 	_, err := nsq.Register(topicName, "channel1").WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 
 	ci := clusterinfo.New(nil, http_api.NewClient(nil, ConnectTimeout, RequestTimeout))
@@ -346,7 +347,7 @@ func TestTombstonedNodes(t *testing.T) {
 
 	_, err := nsq.Register(topicName, "channel1").WriteTo(conn)
 	test.Nil(t, err)
-	_, err = nsq.ReadResponse(conn)
+	_, err = nsq.ReadResponse(conn, math.MaxInt32)
 	test.Nil(t, err)
 
 	ci := clusterinfo.New(nil, http_api.NewClient(nil, ConnectTimeout, RequestTimeout))

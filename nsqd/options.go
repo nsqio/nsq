@@ -6,6 +6,7 @@ import (
 	"hash/crc32"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"time"
 
@@ -17,7 +18,8 @@ type Options struct {
 	ID        int64       `flag:"node-id" cfg:"id"`
 	LogLevel  lg.LogLevel `flag:"log-level"`
 	LogPrefix string      `flag:"log-prefix"`
-	Logger    Logger
+	LogFormat string      `flag:"log-format"`
+	Logger    *slog.Logger
 
 	TCPAddress               string        `flag:"tcp-address"`
 	HTTPAddress              string        `flag:"http-address"`
@@ -127,6 +129,7 @@ func NewOptions() *Options {
 	return &Options{
 		ID:        defaultID,
 		LogPrefix: "[nsqd] ",
+		LogFormat: lg.FormatText,
 		LogLevel:  lg.INFO,
 
 		TCPAddress:        "0.0.0.0:4150",

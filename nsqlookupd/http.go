@@ -18,13 +18,13 @@ type httpServer struct {
 }
 
 func newHTTPServer(l *NSQLookupd) *httpServer {
-	log := http_api.Log(l.logf)
+	log := http_api.Log(l.logger)
 
 	router := httprouter.New()
 	router.HandleMethodNotAllowed = true
-	router.PanicHandler = http_api.LogPanicHandler(l.logf)
-	router.NotFound = http_api.LogNotFoundHandler(l.logf)
-	router.MethodNotAllowed = http_api.LogMethodNotAllowedHandler(l.logf)
+	router.PanicHandler = http_api.LogPanicHandler(l.logger)
+	router.NotFound = http_api.LogNotFoundHandler(l.logger)
+	router.MethodNotAllowed = http_api.LogMethodNotAllowedHandler(l.logger)
 	s := &httpServer{
 		nsqlookupd: l,
 		router:     router,
@@ -142,7 +142,7 @@ func (s *httpServer) doCreateTopic(w http.ResponseWriter, req *http.Request, ps 
 		return nil, http_api.Err{Code: 400, Text: "INVALID_ARG_TOPIC"}
 	}
 
-	s.nsqlookupd.logf(LOG_INFO, "DB: adding topic(%s)", topicName)
+	s.nsqlookupd.logger.Info("adding topic", "topic", topicName)
 	key := Registration{"topic", topicName, ""}
 	s.nsqlookupd.DB.AddRegistration(key)
 
@@ -162,13 +162,13 @@ func (s *httpServer) doDeleteTopic(w http.ResponseWriter, req *http.Request, ps 
 
 	registrations := s.nsqlookupd.DB.FindRegistrations("channel", topicName, "*")
 	for _, registration := range registrations {
-		s.nsqlookupd.logf(LOG_INFO, "DB: removing channel(%s) from topic(%s)", registration.SubKey, topicName)
+		s.nsqlookupd.logger.Info("removing channel", "topic", topicName, "channel", registration.SubKey)
 		s.nsqlookupd.DB.RemoveRegistration(registration)
 	}
 
 	registrations = s.nsqlookupd.DB.FindRegistrations("topic", topicName, "")
 	for _, registration := range registrations {
-		s.nsqlookupd.logf(LOG_INFO, "DB: removing topic(%s)", topicName)
+		s.nsqlookupd.logger.Info("removing topic", "topic", topicName)
 		s.nsqlookupd.DB.RemoveRegistration(registration)
 	}
 
@@ -191,7 +191,7 @@ func (s *httpServer) doTombstoneTopicProducer(w http.ResponseWriter, req *http.R
 		return nil, http_api.Err{Code: 400, Text: "MISSING_ARG_NODE"}
 	}
 
-	s.nsqlookupd.logf(LOG_INFO, "DB: setting tombstone for producer@%s of topic(%s)", node, topicName)
+	s.nsqlookupd.logger.Info("setting tombstone for producer", "topic", topicName, "node", node)
 	producers := s.nsqlookupd.DB.FindProducers("topic", topicName, "")
 	for _, p := range producers {
 		thisNode := fmt.Sprintf("%s:%d", p.peerInfo.BroadcastAddress, p.peerInfo.HTTPPort)
@@ -214,11 +214,11 @@ func (s *httpServer) doCreateChannel(w http.ResponseWriter, req *http.Request, p
 		return nil, http_api.Err{Code: 400, Text: err.Error()}
 	}
 
-	s.nsqlookupd.logf(LOG_INFO, "DB: adding channel(%s) in topic(%s)", channelName, topicName)
+	s.nsqlookupd.logger.Info("adding channel", "topic", topicName, "channel", channelName)
 	key := Registration{"channel", topicName, channelName}
 	s.nsqlookupd.DB.AddRegistration(key)
 
-	s.nsqlookupd.logf(LOG_INFO, "DB: adding topic(%s)", topicName)
+	s.nsqlookupd.logger.Info("adding topic", "topic", topicName)
 	key = Registration{"topic", topicName, ""}
 	s.nsqlookupd.DB.AddRegistration(key)
 
@@ -241,7 +241,7 @@ func (s *httpServer) doDeleteChannel(w http.ResponseWriter, req *http.Request, p
 		return nil, http_api.Err{Code: 404, Text: "CHANNEL_NOT_FOUND"}
 	}
 
-	s.nsqlookupd.logf(LOG_INFO, "DB: removing channel(%s) from topic(%s)", channelName, topicName)
+	s.nsqlookupd.logger.Info("removing channel", "topic", topicName, "channel", channelName)
 	for _, registration := range registrations {
 		s.nsqlookupd.DB.RemoveRegistration(registration)
 	}

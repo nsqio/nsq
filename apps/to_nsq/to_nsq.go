@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/nsqio/go-nsq"
 	"github.com/nsqio/nsq/internal/app"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/version"
 )
 
@@ -36,14 +36,17 @@ func main() {
 	flag.Var(&nsq.ConfigFlag{Config: cfg}, "producer-opt", "option to passthrough to nsq.Producer (may be given multiple times, http://godoc.org/github.com/nsqio/go-nsq#Config)")
 	rate := flag.Int64("rate", 0, "Throttle messages to n/second. 0 to disable")
 
+	setupLogging := lg.Flags(flag.CommandLine, "[to_nsq] ")
 	flag.Parse()
 
+	logger := setupLogging()
+
 	if len(*topic) == 0 {
-		log.Fatal("--topic required")
+		lg.Fatal(logger, "--topic required")
 	}
 
 	if len(*delimiter) != 1 {
-		log.Fatal("--delimiter must be a single byte")
+		lg.Fatal(logger, "--delimiter must be a single byte")
 	}
 
 	stopChan := make(chan bool)
@@ -52,18 +55,20 @@ func main() {
 
 	cfg.UserAgent = fmt.Sprintf("to_nsq/%s go-nsq/%s", version.Binary, nsq.VERSION)
 
+	cfg.Logger = logger
+
 	// make the producers
 	producers := make(map[string]*nsq.Producer)
 	for _, addr := range destNsqdTCPAddrs {
 		producer, err := nsq.NewProducer(addr, cfg)
 		if err != nil {
-			log.Fatalf("failed to create nsq.Producer - %s", err)
+			lg.Fatal(logger, "failed to create nsq.Producer", "error", err)
 		}
 		producers[addr] = producer
 	}
 
 	if len(producers) == 0 {
-		log.Fatal("--nsqd-tcp-address required")
+		lg.Fatal(logger, "--nsqd-tcp-address required")
 	}
 
 	throttleEnabled := *rate >= 1
@@ -77,7 +82,7 @@ func main() {
 		if !throttleEnabled {
 			return
 		}
-		log.Printf("Throttling messages rate to max:%d/second", *rate)
+		logger.Info("throttling messages", "max_per_second", *rate)
 		// every tick increase the number of messages we can send
 		for range time.Tick(interval) {
 			n := atomic.AddInt64(&balance, 1)
@@ -105,7 +110,7 @@ func main() {
 			}
 			if err != nil {
 				if err != io.EOF {
-					log.Fatal(err)
+					lg.Fatal(logger, "failed to publish", "error", err)
 				}
 				close(stopChan)
 				break

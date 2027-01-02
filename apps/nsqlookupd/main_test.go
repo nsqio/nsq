@@ -20,7 +20,9 @@ func TestConfigFlagParsing(t *testing.T) {
 	}
 
 	cfg := config{"log_level": "debug"}
-	cfg.Validate()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("%s", err)
+	}
 
 	options.Resolve(opts, flagSet, cfg)
 	if opts.LogLevel != lg.DEBUG {

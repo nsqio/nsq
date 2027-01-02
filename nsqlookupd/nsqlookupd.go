@@ -1,13 +1,15 @@
 package nsqlookupd
 
 import (
+	"context"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"os"
 	"sync"
 
 	"github.com/nsqio/nsq/internal/http_api"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/protocol"
 	"github.com/nsqio/nsq/internal/util"
 	"github.com/nsqio/nsq/internal/version"
@@ -21,20 +23,29 @@ type NSQLookupd struct {
 	tcpServer    *tcpServer
 	waitGroup    util.WaitGroupWrapper
 	DB           *RegistrationDB
+	logger       *slog.Logger
 }
 
 func New(opts *Options) (*NSQLookupd, error) {
 	var err error
 
-	if opts.Logger == nil {
-		opts.Logger = log.New(os.Stderr, opts.LogPrefix, log.Ldate|log.Ltime|log.Lmicroseconds)
+	logger := opts.Logger
+	if logger == nil {
+		var err error
+		// opts.LogLevel is applied below, as it can change at runtime
+		logger, err = lg.New(os.Stderr, opts.LogFormat, opts.LogPrefix, slog.LevelDebug)
+		if err != nil {
+			return nil, err
+		}
+		opts.Logger = logger
 	}
 	l := &NSQLookupd{
-		opts: opts,
-		DB:   NewRegistrationDB(),
+		opts:   opts,
+		DB:     NewRegistrationDB(),
+		logger: lg.WithLevel(logger, opts.LogLevel),
 	}
 
-	l.logf(LOG_INFO, version.String("nsqlookupd"))
+	l.logger.Info(version.String("nsqlookupd"))
 
 	l.tcpServer = &tcpServer{nsqlookupd: l}
 	l.tcpListener, err = net.Listen("tcp", opts.TCPAddress)
@@ -57,18 +68,18 @@ func (l *NSQLookupd) Main() error {
 	exitFunc := func(err error) {
 		once.Do(func() {
 			if err != nil {
-				l.logf(LOG_FATAL, "%s", err)
+				l.logger.Log(context.Background(), lg.LevelFatal, "server failed", "error", err)
 			}
 			exitCh <- err
 		})
 	}
 
 	l.waitGroup.Wrap(func() {
-		exitFunc(protocol.TCPServer(l.tcpListener, l.tcpServer, l.logf))
+		exitFunc(protocol.TCPServer(l.tcpListener, l.tcpServer, l.logger))
 	})
 	httpServer := newHTTPServer(l)
 	l.waitGroup.Wrap(func() {
-		exitFunc(http_api.Serve(l.httpListener, httpServer, "HTTP", l.logf))
+		exitFunc(http_api.Serve(l.httpListener, httpServer, "HTTP", l.logger))
 	})
 
 	err := <-exitCh
@@ -86,7 +97,7 @@ func (l *NSQLookupd) RealHTTPAddr() *net.TCPAddr {
 func (l *NSQLookupd) Exit() {
 	if l.tcpListener != nil {
 		if err := l.tcpListener.Close(); err != nil {
-			l.logf(LOG_ERROR, "failed to close TCP listener - %s", err)
+			l.logger.Error("failed to close TCP listener", "error", err)
 		}
 	}
 
@@ -96,7 +107,7 @@ func (l *NSQLookupd) Exit() {
 
 	if l.httpListener != nil {
 		if err := l.httpListener.Close(); err != nil {
-			l.logf(LOG_ERROR, "failed to close HTTP listener - %s", err)
+			l.logger.Error("failed to close HTTP listener", "error", err)
 		}
 	}
 	l.waitGroup.Wait()

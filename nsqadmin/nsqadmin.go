@@ -2,12 +2,13 @@ package nsqadmin
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"sync/atomic"
 
 	"github.com/nsqio/nsq/internal/http_api"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/util"
 	"github.com/nsqio/nsq/internal/version"
 )
@@ -30,16 +32,27 @@ type NSQAdmin struct {
 	notifications       chan *AdminAction
 	graphiteURL         *url.URL
 	httpClientTLSConfig *tls.Config
+	logger              *slog.Logger
 }
 
 func New(opts *Options) (*NSQAdmin, error) {
-	if opts.Logger == nil {
-		opts.Logger = log.New(os.Stderr, opts.LogPrefix, log.Ldate|log.Ltime|log.Lmicroseconds)
+	logger := opts.Logger
+	if logger == nil {
+		var err error
+		// opts.LogLevel is applied below, as it can change at runtime
+		logger, err = lg.New(os.Stderr, opts.LogFormat, opts.LogPrefix, slog.LevelDebug)
+		if err != nil {
+			return nil, err
+		}
+		opts.Logger = logger
 	}
 
 	n := &NSQAdmin{
 		notifications: make(chan *AdminAction),
 	}
+	n.logger = lg.WithLevel(logger, lg.LevelFunc(func() slog.Level {
+		return n.getOpts().LogLevel.Level()
+	}))
 	n.swapOpts(opts)
 
 	if len(opts.NSQDHTTPAddresses) == 0 && len(opts.NSQLookupdHTTPAddresses) == 0 {
@@ -113,7 +126,7 @@ func New(opts *Options) (*NSQAdmin, error) {
 
 	opts.BasePath = normalizeBasePath(opts.BasePath)
 
-	n.logf(LOG_INFO, version.String("nsqadmin"))
+	n.logger.Info(version.String("nsqadmin"))
 
 	var err error
 	n.httpListener, err = net.Listen("tcp", n.getOpts().HTTPAddress)
@@ -161,19 +174,19 @@ func (n *NSQAdmin) handleAdminActions() {
 	for action := range n.notifications {
 		content, err := json.Marshal(action)
 		if err != nil {
-			n.logf(LOG_ERROR, "failed to serialize admin action - %s", err)
+			n.logger.Error("failed to serialize admin action", "error", err)
 		}
 		httpclient := &http.Client{
 			Transport: http_api.NewDeadlineTransport(n.getOpts().HTTPClientConnectTimeout, n.getOpts().HTTPClientRequestTimeout),
 		}
-		n.logf(LOG_INFO, "POSTing notification to %s", n.getOpts().NotificationHTTPEndpoint)
+		n.logger.Info("POSTing notification", "url", n.getOpts().NotificationHTTPEndpoint)
 		resp, err := httpclient.Post(n.getOpts().NotificationHTTPEndpoint,
 			"application/json", bytes.NewBuffer(content))
 		if err != nil {
-			n.logf(LOG_ERROR, "failed to POST notification - %s", err)
+			n.logger.Error("failed to POST notification", "error", err)
 		}
 		if err := resp.Body.Close(); err != nil {
-			n.logf(LOG_ERROR, "failed to close notification response body - %s", err)
+			n.logger.Error("failed to close notification response body", "error", err)
 		}
 	}
 }
@@ -184,7 +197,7 @@ func (n *NSQAdmin) Main() error {
 	exitFunc := func(err error) {
 		once.Do(func() {
 			if err != nil {
-				n.logf(LOG_FATAL, "%s", err)
+				n.logger.Log(context.Background(), lg.LevelFatal, "server failed", "error", err)
 			}
 			exitCh <- err
 		})
@@ -192,7 +205,7 @@ func (n *NSQAdmin) Main() error {
 
 	httpServer := NewHTTPServer(n)
 	n.waitGroup.Wrap(func() {
-		exitFunc(http_api.Serve(n.httpListener, http_api.CompressHandler(httpServer), "HTTP", n.logf))
+		exitFunc(http_api.Serve(n.httpListener, http_api.CompressHandler(httpServer), "HTTP", n.logger))
 	})
 	n.waitGroup.Wrap(n.handleAdminActions)
 
@@ -203,7 +216,7 @@ func (n *NSQAdmin) Main() error {
 func (n *NSQAdmin) Exit() {
 	if n.httpListener != nil {
 		if err := n.httpListener.Close(); err != nil {
-			n.logf(LOG_ERROR, "failed to close HTTP listener - %s", err)
+			n.logger.Error("failed to close HTTP listener", "error", err)
 		}
 	}
 	close(n.notifications)

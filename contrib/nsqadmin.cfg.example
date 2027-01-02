@@ -1,7 +1,10 @@
 ## log verbosity level: debug, info, warn, error, or fatal
 log_level = "info"
 
-## log message prefix (default "[nsqadmin] ")
+## log output format: text or json
+# log_format = "text"
+
+## log message prefix (default "[nsqadmin] "); JSON output records it, without brackets, as "app"
 # log_prefix = ""
 
 ## HTTP header to check for authenticated admin users (default "X_Forwarded_User")

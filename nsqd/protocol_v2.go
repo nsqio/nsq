@@ -2,11 +2,13 @@ package nsqd
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/rand"
 	"net"
 	"sync/atomic"
@@ -83,20 +85,22 @@ func (p *protocolV2) IOLoop(c protocol.Client) error {
 		}
 		params := bytes.Split(line, separatorBytes)
 
-		p.nsqd.logf(LOG_DEBUG, "PROTOCOL(V2): [%s] %s", client, params)
+		if client.logger.Enabled(context.Background(), slog.LevelDebug) {
+			client.logger.Debug("command", "params", string(bytes.Join(params, separatorBytes)))
+		}
 
 		var response []byte
 		response, err = p.Exec(client, params)
 		if err != nil {
-			ctx := ""
+			attrs := []any{"error", err}
 			if parentErr := err.(protocol.ChildErr).Parent(); parentErr != nil {
-				ctx = " - " + parentErr.Error()
+				attrs = append(attrs, "cause", parentErr)
 			}
-			p.nsqd.logf(LOG_ERROR, "[%s] - %s%s", client, err, ctx)
+			client.logger.Error("command failed", attrs...)
 
 			sendErr := p.Send(client, frameTypeError, []byte(err.Error()))
 			if sendErr != nil {
-				p.nsqd.logf(LOG_ERROR, "[%s] - %s%s", client, sendErr, ctx)
+				client.logger.Error("failed to send error response", "error", sendErr)
 				break
 			}
 
@@ -116,7 +120,7 @@ func (p *protocolV2) IOLoop(c protocol.Client) error {
 		}
 	}
 
-	p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] exiting ioloop", client)
+	client.logger.Info("exiting ioloop")
 	close(client.ExitChan)
 	if client.Channel != nil {
 		client.Channel.RemoveClient(client.ID)
@@ -126,7 +130,9 @@ func (p *protocolV2) IOLoop(c protocol.Client) error {
 }
 
 func (p *protocolV2) SendMessage(client *clientV2, msg *Message) error {
-	p.nsqd.logf(LOG_DEBUG, "PROTOCOL(V2): writing msg(%s) to client(%s) - %s", msg.ID, client, msg.Body)
+	if client.logger.Enabled(context.Background(), slog.LevelDebug) {
+		client.logger.Debug("writing message", "msg_id", string(msg.ID[:]), "body", string(msg.Body))
+	}
 
 	buf := bufferPoolGet()
 	defer bufferPoolPut(buf)
@@ -358,7 +364,7 @@ func (p *protocolV2) messagePump(client *clientV2, startedChan chan bool) {
 		if len(b) != 0 {
 			msg, err = decodeMessage(b)
 			if err != nil {
-				p.nsqd.logf(LOG_ERROR, "failed to decode message - %s", err)
+				client.logger.Error("failed to decode message", "error", err)
 				continue
 			}
 		}
@@ -382,11 +388,11 @@ func (p *protocolV2) messagePump(client *clientV2, startedChan chan bool) {
 	}
 
 exit:
-	p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] exiting messagePump", client)
+	client.logger.Info("exiting message pump")
 	heartbeatTicker.Stop()
 	outputBufferTicker.Stop()
 	if err != nil {
-		p.nsqd.logf(LOG_ERROR, "PROTOCOL(V2): [%s] messagePump error - %s", client, err)
+		client.logger.Error("message pump failed", "error", err)
 	}
 }
 
@@ -429,7 +435,7 @@ func (p *protocolV2) IDENTIFY(client *clientV2, params [][]byte) ([]byte, error)
 		return nil, protocol.NewFatalClientErr(err, "E_BAD_BODY", "IDENTIFY failed to decode JSON body")
 	}
 
-	p.nsqd.logf(LOG_DEBUG, "PROTOCOL(V2): [%s] %+v", client, identifyData)
+	client.logger.Debug("received IDENTIFY", "identify", identifyData)
 
 	err = client.Identify(identifyData)
 	if err != nil {
@@ -499,7 +505,7 @@ func (p *protocolV2) IDENTIFY(client *clientV2, params [][]byte) ([]byte, error)
 	}
 
 	if tlsv1 {
-		p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] upgrading connection to TLS", client)
+		client.logger.Info("upgrading connection to TLS")
 		err = client.UpgradeTLS()
 		if err != nil {
 			return nil, protocol.NewFatalClientErr(err, "E_IDENTIFY_FAILED", "IDENTIFY failed "+err.Error())
@@ -512,7 +518,7 @@ func (p *protocolV2) IDENTIFY(client *clientV2, params [][]byte) ([]byte, error)
 	}
 
 	if snappy {
-		p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] upgrading connection to snappy", client)
+		client.logger.Info("upgrading connection to snappy")
 		err = client.UpgradeSnappy()
 		if err != nil {
 			return nil, protocol.NewFatalClientErr(err, "E_IDENTIFY_FAILED", "IDENTIFY failed "+err.Error())
@@ -525,7 +531,7 @@ func (p *protocolV2) IDENTIFY(client *clientV2, params [][]byte) ([]byte, error)
 	}
 
 	if deflate {
-		p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] upgrading connection to deflate (level %d)", client, deflateLevel)
+		client.logger.Info("upgrading connection to deflate", "deflate_level", deflateLevel)
 		err = client.UpgradeDeflate(deflateLevel)
 		if err != nil {
 			return nil, protocol.NewFatalClientErr(err, "E_IDENTIFY_FAILED", "IDENTIFY failed "+err.Error())
@@ -580,7 +586,7 @@ func (p *protocolV2) AUTH(client *clientV2, params [][]byte) ([]byte, error) {
 
 	if err := client.Auth(string(body)); err != nil {
 		// we don't want to leak errors contacting the auth server to untrusted clients
-		p.nsqd.logf(LOG_WARN, "PROTOCOL(V2): [%s] AUTH failed %s", client, err)
+		client.logger.Warn("AUTH failed", "error", err)
 		return nil, protocol.NewFatalClientErr(err, "E_AUTH_FAILED", "AUTH failed")
 	}
 
@@ -621,7 +627,7 @@ func (p *protocolV2) CheckAuth(client *clientV2, cmd, topicName, channelName str
 		ok, err := client.IsAuthorized(topicName, channelName)
 		if err != nil {
 			// we don't want to leak errors contacting the auth server to untrusted clients
-			p.nsqd.logf(LOG_WARN, "PROTOCOL(V2): [%s] AUTH failed %s", client, err)
+			client.logger.Warn("AUTH failed", "error", err)
 			return protocol.NewFatalClientErr(nil, "E_AUTH_FAILED", "AUTH failed")
 		}
 		if !ok {
@@ -695,9 +701,7 @@ func (p *protocolV2) RDY(client *clientV2, params [][]byte) ([]byte, error) {
 
 	if state == stateClosing {
 		// just ignore ready changes on a closing channel
-		p.nsqd.logf(LOG_INFO,
-			"PROTOCOL(V2): [%s] ignoring RDY after CLS in state ClientStateV2Closing",
-			client)
+		client.logger.Info("ignoring RDY after CLS in state ClientStateV2Closing")
 		return nil, nil
 	}
 
@@ -778,8 +782,8 @@ func (p *protocolV2) REQ(client *clientV2, params [][]byte) ([]byte, error) {
 
 	var timeoutDuration time.Duration
 	if timeoutMs > maxReqTimeoutMs {
-		p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] REQ timeout %dms out of range 0-%d. Setting to %d",
-			client, timeoutMs, maxReqTimeout, maxReqTimeout)
+		client.logger.Info("REQ timeout out of range",
+			"timeout_ms", timeoutMs, "max", maxReqTimeout, "clamped", maxReqTimeout)
 		timeoutDuration = maxReqTimeout
 	} else {
 		timeoutDuration = time.Duration(timeoutMs) * time.Millisecond

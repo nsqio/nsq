@@ -3,19 +3,19 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"runtime"
 	"sync"
-
-	"github.com/nsqio/nsq/internal/lg"
 )
 
 type TCPHandler interface {
 	Handle(net.Conn)
 }
 
-func TCPServer(listener net.Listener, handler TCPHandler, logf lg.AppLogFunc) error {
-	logf(lg.INFO, "TCP: listening on %s", listener.Addr())
+func TCPServer(listener net.Listener, handler TCPHandler, logger *slog.Logger) error {
+	logger = logger.With("proto", "TCP", "addr", listener.Addr().String())
+	logger.Info("listening")
 
 	var wg sync.WaitGroup
 
@@ -25,7 +25,7 @@ func TCPServer(listener net.Listener, handler TCPHandler, logf lg.AppLogFunc) er
 			// net.Error.Temporary() is deprecated, but is valid for accept
 			// this is a hack to avoid a staticcheck error
 			if te, ok := err.(interface{ Temporary() bool }); ok && te.Temporary() {
-				logf(lg.WARN, "temporary Accept() failure - %s", err)
+				logger.Warn("temporary Accept() failure", "error", err)
 				runtime.Gosched()
 				continue
 			}
@@ -46,7 +46,7 @@ func TCPServer(listener net.Listener, handler TCPHandler, logf lg.AppLogFunc) er
 	// wait to return until all handler goroutines complete
 	wg.Wait()
 
-	logf(lg.INFO, "TCP: closing %s", listener.Addr())
+	logger.Info("closing")
 
 	return nil
 }

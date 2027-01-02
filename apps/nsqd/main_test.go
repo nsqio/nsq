@@ -41,7 +41,10 @@ func TestConfigFlagParsing(t *testing.T) {
 		t.Fatalf("%s", err)
 	}
 	cfg["log_level"] = "debug"
-	cfg.Validate()
+	cfg["log_format"] = "json"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("%s", err)
+	}
 
 	options.Resolve(opts, flagSet, cfg)
 	_, err = nsqd.New(opts)
@@ -54,6 +57,9 @@ func TestConfigFlagParsing(t *testing.T) {
 	}
 	if opts.LogLevel != lg.DEBUG {
 		t.Fatalf("log level: want debug, got %s", opts.LogLevel.String())
+	}
+	if opts.LogFormat != lg.FormatJSON {
+		t.Fatalf("log format: want json, got %s", opts.LogFormat)
 	}
 }
 

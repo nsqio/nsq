@@ -31,7 +31,7 @@ type tcpServer struct {
 }
 
 func (p *tcpServer) Handle(conn net.Conn) {
-	p.nsqd.logf(LOG_INFO, "TCP: new client(%s)", conn.RemoteAddr())
+	p.nsqd.logger.Info("new TCP client", "client", conn.RemoteAddr().String())
 
 	p.pendingConns.Store(conn.RemoteAddr(), conn)
 
@@ -42,14 +42,13 @@ func (p *tcpServer) Handle(conn net.Conn) {
 	_, err := io.ReadFull(conn, buf)
 	if err != nil {
 		p.pendingConns.Delete(conn.RemoteAddr())
-		p.nsqd.logf(LOG_ERROR, "failed to read protocol version - %s", err)
+		p.nsqd.logger.Error("failed to read protocol version", "client", conn.RemoteAddr().String(), "error", err)
 		_ = conn.Close()
 		return
 	}
 	protocolMagic := string(buf)
 
-	p.nsqd.logf(LOG_INFO, "CLIENT(%s): desired protocol magic '%s'",
-		conn.RemoteAddr(), protocolMagic)
+	p.nsqd.logger.Info("desired protocol magic", "client", conn.RemoteAddr().String(), "magic", protocolMagic)
 
 	var prot protocol.Protocol
 	switch protocolMagic {
@@ -59,8 +58,7 @@ func (p *tcpServer) Handle(conn net.Conn) {
 		p.pendingConns.Delete(conn.RemoteAddr())
 		_, _ = protocol.SendFramedResponse(conn, frameTypeError, []byte("E_BAD_PROTOCOL"))
 		_ = conn.Close()
-		p.nsqd.logf(LOG_ERROR, "client(%s) bad protocol magic '%s'",
-			conn.RemoteAddr(), protocolMagic)
+		p.nsqd.logger.Error("bad protocol magic", "client", conn.RemoteAddr().String(), "magic", protocolMagic)
 		return
 	}
 
@@ -70,7 +68,7 @@ func (p *tcpServer) Handle(conn net.Conn) {
 
 	err = prot.IOLoop(client)
 	if err != nil {
-		p.nsqd.logf(LOG_ERROR, "client(%s) - %s", conn.RemoteAddr(), err)
+		p.nsqd.logger.Error("client error", "client", conn.RemoteAddr().String(), "error", err)
 	}
 
 	p.conns.Delete(conn.RemoteAddr())

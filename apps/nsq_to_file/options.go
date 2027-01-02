@@ -1,6 +1,10 @@
 package main
 
-import "time"
+import (
+	"time"
+
+	"github.com/nsqio/nsq/internal/lg"
+)
 
 type Options struct {
 	Topics               []string      `flag:"topic"`
@@ -17,6 +21,7 @@ type Options struct {
 
 	LogPrefix      string        `flag:"log-prefix"`
 	LogLevel       string        `flag:"log-level"`
+	LogFormat      string        `flag:"log-format"`
 	OutputDir      string        `flag:"output-dir"`
 	WorkDir        string        `flag:"work-dir"`
 	DatetimeFormat string        `flag:"datetime-format"`
@@ -34,6 +39,7 @@ func NewOptions() *Options {
 	return &Options{
 		LogPrefix:                "[nsq_to_file] ",
 		LogLevel:                 "info",
+		LogFormat:                lg.FormatText,
 		Channel:                  "nsq_to_file",
 		MaxInFlight:              200,
 		OutputDir:                "/tmp",

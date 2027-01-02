@@ -4,11 +4,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"time"
 
 	"github.com/nsqio/go-nsq"
-	"github.com/nsqio/nsq/internal/lg"
 )
 
 // lookupPeer is a low-level type for connecting/reading/writing to nsqlookupd
@@ -17,7 +17,7 @@ import (
 // gracefully (i.e. it is all handled by the library).  Clients can simply use the
 // Command interface to perform a round-trip.
 type lookupPeer struct {
-	logf            lg.AppLogFunc
+	logger          *slog.Logger
 	addr            string
 	conn            net.Conn
 	state           int32
@@ -37,9 +37,9 @@ type peerInfo struct {
 // newLookupPeer creates a new lookupPeer instance connecting to the supplied address.
 //
 // The supplied connectCallback will be called *every* time the instance connects.
-func newLookupPeer(addr string, maxBodySize int64, l lg.AppLogFunc, connectCallback func(*lookupPeer)) *lookupPeer {
+func newLookupPeer(addr string, maxBodySize int64, logger *slog.Logger, connectCallback func(*lookupPeer)) *lookupPeer {
 	return &lookupPeer{
-		logf:            l,
+		logger:          logger,
 		addr:            addr,
 		state:           stateDisconnected,
 		maxBodySize:     maxBodySize,
@@ -49,7 +49,7 @@ func newLookupPeer(addr string, maxBodySize int64, l lg.AppLogFunc, connectCallb
 
 // Connect will Dial the specified address, with timeouts
 func (lp *lookupPeer) Connect() error {
-	lp.logf(lg.INFO, "LOOKUP connecting to %s", lp.addr)
+	lp.logger.Info("connecting to lookupd", "lookupd", lp.addr)
 	conn, err := net.DialTimeout("tcp", lp.addr, time.Second)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -25,7 +26,8 @@ func nsqadminFlagSet(opts *nsqadmin.Options) *flag.FlagSet {
 
 	logLevel := opts.LogLevel
 	flagSet.Var(&logLevel, "log-level", "set log verbosity: debug, info, warn, error, or fatal")
-	flagSet.String("log-prefix", "[nsqadmin] ", "log message prefix")
+	flagSet.String("log-prefix", "[nsqadmin] ", lg.PrefixUsage)
+	flagSet.String("log-format", opts.LogFormat, "log output format: text or json")
 	flagSet.Bool("verbose", false, "[deprecated] has no effect, use --log-level")
 
 	flagSet.String("http-address", opts.HTTPAddress, "<addr>:<port> to listen on for HTTP clients")
@@ -64,14 +66,16 @@ func nsqadminFlagSet(opts *nsqadmin.Options) *flag.FlagSet {
 }
 
 type program struct {
+	logger   *slog.Logger
 	once     sync.Once
 	nsqadmin *nsqadmin.NSQAdmin
 }
 
 func main() {
-	prg := &program{}
+	// used until the logging options are known
+	prg := &program{logger: lg.NewText(os.Stderr, "[nsqadmin] ", slog.LevelDebug)}
 	if err := svc.Run(prg, syscall.SIGINT, syscall.SIGTERM); err != nil {
-		logFatal("%s", err)
+		lg.Fatal(prg.logger, "failed to run service", "error", err)
 	}
 }
 
@@ -96,20 +100,27 @@ func (p *program) Start() error {
 		os.Exit(0)
 	}
 
+	// errors reading the config file use the format asked for on the command line
+	p.setLogger(flagSet.Lookup("log-format").Value.String(), flagSet.Lookup("log-prefix").Value.String())
+
 	var cfg config
 	configFile := flagSet.Lookup("config").Value.String()
 	if configFile != "" {
 		_, err := toml.DecodeFile(configFile, &cfg)
 		if err != nil {
-			logFatal("failed to load config file %s - %s", configFile, err)
+			lg.Fatal(p.logger, "failed to load config file", "path", configFile, "error", err)
 		}
 	}
-	cfg.Validate()
+	if err := cfg.Validate(); err != nil {
+		lg.Fatal(p.logger, "invalid config file", "error", err)
+	}
 
 	options.Resolve(opts, flagSet, cfg)
+	p.setLogger(opts.LogFormat, opts.LogPrefix)
+	opts.Logger = p.logger
 	nsqadmin, err := nsqadmin.New(opts)
 	if err != nil {
-		logFatal("failed to instantiate nsqadmin - %s", err)
+		lg.Fatal(p.logger, "failed to instantiate nsqadmin", "error", err)
 	}
 	p.nsqadmin = nsqadmin
 
@@ -117,7 +128,7 @@ func (p *program) Start() error {
 		err := p.nsqadmin.Main()
 		if err != nil {
 			if stopErr := p.Stop(); stopErr != nil {
-				logFatal("failed to stop nsqadmin - %s", stopErr)
+				lg.Fatal(p.logger, "failed to stop nsqadmin", "error", stopErr)
 			}
 			os.Exit(1)
 		}
@@ -133,6 +144,13 @@ func (p *program) Stop() error {
 	return nil
 }
 
-func logFatal(f string, args ...interface{}) {
-	lg.LogFatal("[nsqadmin] ", f, args...)
+// setLogger replaces p.logger with one configured by the logging options
+func (p *program) setLogger(format string, prefix string) {
+	// opts.LogLevel is applied by nsqadmin, as it can change at runtime
+	logger, err := lg.New(os.Stderr, format, prefix, slog.LevelDebug)
+	if err != nil {
+		lg.Fatal(p.logger, "failed to configure logging", "error", err)
+	}
+	lg.CaptureStdLog(logger)
+	p.logger = logger
 }

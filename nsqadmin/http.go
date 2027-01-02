@@ -78,22 +78,22 @@ type httpServer struct {
 }
 
 func NewHTTPServer(nsqadmin *NSQAdmin) *httpServer {
-	log := http_api.Log(nsqadmin.logf)
+	log := http_api.Log(nsqadmin.logger)
 
 	client := http_api.NewClient(nsqadmin.httpClientTLSConfig, nsqadmin.getOpts().HTTPClientConnectTimeout,
 		nsqadmin.getOpts().HTTPClientRequestTimeout)
 
 	router := httprouter.New()
 	router.HandleMethodNotAllowed = true
-	router.PanicHandler = http_api.LogPanicHandler(nsqadmin.logf)
-	router.NotFound = http_api.LogNotFoundHandler(nsqadmin.logf)
-	router.MethodNotAllowed = http_api.LogMethodNotAllowedHandler(nsqadmin.logf)
+	router.PanicHandler = http_api.LogPanicHandler(nsqadmin.logger)
+	router.NotFound = http_api.LogNotFoundHandler(nsqadmin.logger)
+	router.MethodNotAllowed = http_api.LogMethodNotAllowedHandler(nsqadmin.logger)
 
 	s := &httpServer{
 		nsqadmin: nsqadmin,
 		router:   router,
 		client:   client,
-		ci:       clusterinfo.New(nsqadmin.logf, client),
+		ci:       clusterinfo.New(nsqadmin.logger, client),
 
 		basePath:     nsqadmin.getOpts().BasePath,
 		devStaticDir: nsqadmin.getOpts().DevStaticDir,
@@ -197,7 +197,7 @@ func (s *httpServer) staticAssetHandler(w http.ResponseWriter, req *http.Request
 		err   error
 	)
 	if s.devStaticDir != "" {
-		s.nsqadmin.logf(LOG_DEBUG, "using dev dir %q for static asset %q", s.devStaticDir, assetName)
+		s.nsqadmin.logger.Debug("using dev dir for static asset", "dir", s.devStaticDir, "asset", assetName)
 		fsPath := path.Join(s.devStaticDir, assetName)
 		asset, err = os.ReadFile(fsPath)
 	} else {
@@ -249,10 +249,10 @@ func (s *httpServer) topicsHandler(w http.ResponseWriter, req *http.Request, ps 
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get topics - %s", err)
+			s.nsqadmin.logger.Error("failed to get topics", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -295,20 +295,20 @@ func (s *httpServer) topicHandler(w http.ResponseWriter, req *http.Request, ps h
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get topic producers - %s", err)
+			s.nsqadmin.logger.Error("failed to get topic producers", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 	topicStats, _, err := s.ci.GetNSQDStats(producers, topicName, "", false)
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get topic metadata - %s", err)
+			s.nsqadmin.logger.Error("failed to get topic metadata", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -335,20 +335,20 @@ func (s *httpServer) channelHandler(w http.ResponseWriter, req *http.Request, ps
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get topic producers - %s", err)
+			s.nsqadmin.logger.Error("failed to get topic producers", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 	_, channelStats, err := s.ci.GetNSQDStats(producers, topicName, channelName, true)
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get channel metadata - %s", err)
+			s.nsqadmin.logger.Error("failed to get channel metadata", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -375,10 +375,10 @@ func (s *httpServer) nodesHandler(w http.ResponseWriter, req *http.Request, ps h
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get nodes - %s", err)
+			s.nsqadmin.logger.Error("failed to get nodes", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -397,10 +397,10 @@ func (s *httpServer) nodeHandler(w http.ResponseWriter, req *http.Request, ps ht
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get producers - %s", err)
+			s.nsqadmin.logger.Error("failed to get producers", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -411,7 +411,7 @@ func (s *httpServer) nodeHandler(w http.ResponseWriter, req *http.Request, ps ht
 
 	topicStats, _, err := s.ci.GetNSQDStats(clusterinfo.Producers{producer}, "", "", true)
 	if err != nil {
-		s.nsqadmin.logf(LOG_ERROR, "failed to get nsqd stats - %s", err)
+		s.nsqadmin.logger.Error("failed to get nsqd stats", "error", err)
 		return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 	}
 
@@ -465,10 +465,10 @@ func (s *httpServer) tombstoneNodeForTopicHandler(w http.ResponseWriter, req *ht
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to tombstone node for topic - %s", err)
+			s.nsqadmin.logger.Error("failed to tombstone node for topic", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -513,10 +513,10 @@ func (s *httpServer) createTopicChannelHandler(w http.ResponseWriter, req *http.
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to create topic/channel - %s", err)
+			s.nsqadmin.logger.Error("failed to create topic/channel", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -545,10 +545,10 @@ func (s *httpServer) deleteTopicHandler(w http.ResponseWriter, req *http.Request
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to delete topic - %s", err)
+			s.nsqadmin.logger.Error("failed to delete topic", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -575,10 +575,10 @@ func (s *httpServer) deleteChannelHandler(w http.ResponseWriter, req *http.Reque
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to delete channel - %s", err)
+			s.nsqadmin.logger.Error("failed to delete channel", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -670,10 +670,10 @@ func (s *httpServer) topicChannelAction(req *http.Request, topicName string, cha
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to %s topic/channel - %s", body.Action, err)
+			s.nsqadmin.logger.Error("failed to perform topic/channel action", "action", body.Action, "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -697,20 +697,20 @@ func (s *httpServer) counterHandler(w http.ResponseWriter, req *http.Request, ps
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get counter producer list - %s", err)
+			s.nsqadmin.logger.Error("failed to get counter producer list", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 	_, channelStats, err := s.ci.GetNSQDStats(producers, "", "", false)
 	if err != nil {
 		pe, ok := err.(clusterinfo.PartialErr)
 		if !ok {
-			s.nsqadmin.logf(LOG_ERROR, "failed to get nsqd stats - %s", err)
+			s.nsqadmin.logger.Error("failed to get nsqd stats", "error", err)
 			return nil, http_api.Err{Code: 502, Text: fmt.Sprintf("UPSTREAM_ERROR: %s", err)}
 		}
-		s.nsqadmin.logf(LOG_WARN, "%s", err)
+		s.nsqadmin.logger.Warn("upstream request partially failed", "error", err)
 		messages = append(messages, pe.Error())
 	}
 
@@ -760,7 +760,7 @@ func (s *httpServer) graphiteHandler(w http.ResponseWriter, req *http.Request, p
 	query := fmt.Sprintf("/render?%s", params.Encode())
 	url := s.nsqadmin.getOpts().GraphiteURL + query
 
-	s.nsqadmin.logf(LOG_INFO, "GRAPHITE: %s", url)
+	s.nsqadmin.logger.Info("graphite request", "url", url)
 
 	var response []struct {
 		Target     string       `json:"target"`
@@ -768,7 +768,7 @@ func (s *httpServer) graphiteHandler(w http.ResponseWriter, req *http.Request, p
 	}
 	err = s.client.GETV1(url, &response)
 	if err != nil {
-		s.nsqadmin.logf(LOG_ERROR, "graphite request failed - %s", err)
+		s.nsqadmin.logger.Error("graphite request failed", "error", err)
 		return nil, http_api.Err{Code: 500, Text: "INTERNAL_ERROR"}
 	}
 
@@ -793,12 +793,12 @@ func (s *httpServer) doConfig(w http.ResponseWriter, req *http.Request, ps httpr
 		_, ipnet, _ := net.ParseCIDR(allowConfigFromCIDR)
 		addr, _, err := net.SplitHostPort(req.RemoteAddr)
 		if err != nil {
-			s.nsqadmin.logf(LOG_ERROR, "failed to parse RemoteAddr %s", req.RemoteAddr)
+			s.nsqadmin.logger.Error("failed to parse RemoteAddr", "remote_addr", req.RemoteAddr)
 			return nil, http_api.Err{Code: 400, Text: "INVALID_REMOTE_ADDR"}
 		}
 		ip := net.ParseIP(addr)
 		if ip == nil {
-			s.nsqadmin.logf(LOG_ERROR, "failed to parse RemoteAddr %s", req.RemoteAddr)
+			s.nsqadmin.logger.Error("failed to parse RemoteAddr", "remote_addr", req.RemoteAddr)
 			return nil, http_api.Err{Code: 400, Text: "INVALID_REMOTE_ADDR"}
 		}
 		if !ipnet.Contains(ip) {

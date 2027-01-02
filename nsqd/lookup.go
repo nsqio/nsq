@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsqio/go-nsq"
+	"github.com/nsqio/nsq/internal/lg"
 	"github.com/nsqio/nsq/internal/version"
 )
 
@@ -31,23 +32,24 @@ func connectCallback(n *NSQD, hostname string) func(*lookupPeer) {
 
 		resp, err := lp.Command(cmd)
 		if err != nil {
-			n.logf(LOG_ERROR, "LOOKUPD(%s): %s - %s", lp, cmd, err)
+			n.logger.Error("lookupd command failed",
+				"lookupd", lp.String(), "command", cmd.String(), "error", err)
 			return
 		} else if bytes.Equal(resp, []byte("E_INVALID")) {
-			n.logf(LOG_INFO, "LOOKUPD(%s): lookupd returned %s", lp, resp)
+			n.logger.Info("lookupd returned an error", "lookupd", lp.String(), "response", string(resp))
 			_ = lp.Close()
 			return
 		}
 
 		err = json.Unmarshal(resp, &lp.Info)
 		if err != nil {
-			n.logf(LOG_ERROR, "LOOKUPD(%s): parsing response - %s", lp, resp)
+			n.logger.Error("failed to parse lookupd response", "lookupd", lp.String(), "response", string(resp))
 			_ = lp.Close()
 			return
 		}
-		n.logf(LOG_INFO, "LOOKUPD(%s): peer info %+v", lp, lp.Info)
+		n.logger.Info("lookupd peer info", "lookupd", lp.String(), "info", lp.Info)
 		if lp.Info.BroadcastAddress == "" {
-			n.logf(LOG_ERROR, "LOOKUPD(%s): no broadcast address", lp)
+			n.logger.Error("lookupd has no broadcast address", "lookupd", lp.String())
 		}
 
 		// build all the commands first so we exit the lock(s) as fast as possible
@@ -67,10 +69,11 @@ func connectCallback(n *NSQD, hostname string) func(*lookupPeer) {
 		n.RUnlock()
 
 		for _, cmd := range commands {
-			n.logf(LOG_INFO, "LOOKUPD(%s): %s", lp, cmd)
+			n.logger.Info("sending lookupd command", "lookupd", lp.String(), "command", cmd.String())
 			_, err := lp.Command(cmd)
 			if err != nil {
-				n.logf(LOG_ERROR, "LOOKUPD(%s): %s - %s", lp, cmd, err)
+				n.logger.Error("lookupd command failed",
+					"lookupd", lp.String(), "command", cmd.String(), "error", err)
 				return
 			}
 		}
@@ -84,8 +87,7 @@ func (n *NSQD) lookupLoop() {
 
 	hostname, err := os.Hostname()
 	if err != nil {
-		n.logf(LOG_FATAL, "failed to get hostname - %s", err)
-		os.Exit(1)
+		lg.Fatal(n.logger, "failed to get hostname", "error", err)
 	}
 
 	// for announcements, lookupd determines the host automatically
@@ -97,13 +99,13 @@ func (n *NSQD) lookupLoop() {
 				if in(host, lookupAddrs) {
 					continue
 				}
-				n.logf(LOG_INFO, "LOOKUP(%s): adding peer", host)
-				lookupPeer := newLookupPeer(host, n.getOpts().MaxBodySize, n.logf,
+				n.logger.Info("adding lookupd peer", "lookupd", host)
+				lookupPeer := newLookupPeer(host, n.getOpts().MaxBodySize, n.logger,
 					connectCallback(n, hostname))
 				// Keep the peer when the dial fails. Command reconnects lazily on the
 				// next heartbeat or REGISTER; the address is recorded to avoid a duplicate.
 				if _, err := lookupPeer.Command(nil); err != nil { // start the connection
-					n.logf(LOG_ERROR, "LOOKUP(%s): failed to start connection - %s", host, err)
+					n.logger.Error("failed to connect to lookupd", "lookupd", host, "error", err)
 					_ = lookupPeer.Close()
 				}
 				lookupPeers = append(lookupPeers, lookupPeer)
@@ -117,11 +119,12 @@ func (n *NSQD) lookupLoop() {
 		case <-ticker.C:
 			// send a heartbeat and read a response (read detects closed conns)
 			for _, lookupPeer := range lookupPeers {
-				n.logf(LOG_DEBUG, "LOOKUPD(%s): sending heartbeat", lookupPeer)
+				n.logger.Debug("sending heartbeat", "lookupd", lookupPeer.String())
 				cmd := nsq.Ping()
 				_, err := lookupPeer.Command(cmd)
 				if err != nil {
-					n.logf(LOG_ERROR, "LOOKUPD(%s): %s - %s", lookupPeer, cmd, err)
+					n.logger.Error("lookupd command failed",
+						"lookupd", lookupPeer.String(), "command", cmd.String(), "error", err)
 				}
 			}
 		case val := <-n.notifyChan:
@@ -150,10 +153,12 @@ func (n *NSQD) lookupLoop() {
 			}
 
 			for _, lookupPeer := range lookupPeers {
-				n.logf(LOG_INFO, "LOOKUPD(%s): %s %s", lookupPeer, branch, cmd)
+				n.logger.Info("sending lookupd command",
+					"lookupd", lookupPeer.String(), "update", branch, "command", cmd.String())
 				_, err := lookupPeer.Command(cmd)
 				if err != nil {
-					n.logf(LOG_ERROR, "LOOKUPD(%s): %s - %s", lookupPeer, cmd, err)
+					n.logger.Error("lookupd command failed",
+						"lookupd", lookupPeer.String(), "command", cmd.String(), "error", err)
 				}
 			}
 		case <-n.optsNotificationChan:
@@ -165,7 +170,7 @@ func (n *NSQD) lookupLoop() {
 					tmpAddrs = append(tmpAddrs, lp.addr)
 					continue
 				}
-				n.logf(LOG_INFO, "LOOKUP(%s): removing peer", lp)
+				n.logger.Info("removing lookupd peer", "lookupd", lp.String())
 				_ = lp.Close()
 			}
 			lookupPeers = tmpPeers
@@ -177,7 +182,7 @@ func (n *NSQD) lookupLoop() {
 	}
 
 exit:
-	n.logf(LOG_INFO, "LOOKUP: closing")
+	n.logger.Info("closing lookup loop")
 }
 
 func in(s string, lst []string) bool {
