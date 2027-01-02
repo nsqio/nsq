@@ -70,7 +70,7 @@ func NewTopic(topicName string, nsqd *NSQD, deleteCallback func(*Topic)) *Topic 
 			int32(nsqd.getOpts().MaxMsgSize)+minValidMsgLength,
 			nsqd.getOpts().SyncEvery,
 			nsqd.getOpts().SyncTimeout,
-			diskQueueLogFunc(t.logger),
+			diskqueue.SlogLogFunc(t.logger),
 		)
 	}
 

@@ -126,7 +126,7 @@ func NewChannel(topicName string, channelName string, nsqd *NSQD,
 			int32(nsqd.getOpts().MaxMsgSize)+minValidMsgLength,
 			nsqd.getOpts().SyncEvery,
 			nsqd.getOpts().SyncTimeout,
-			diskQueueLogFunc(c.logger),
+			diskqueue.SlogLogFunc(c.logger),
 		)
 	}
 
