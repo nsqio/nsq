@@ -7,7 +7,16 @@ var NodeModel = require('../models/node');
 var Nodes = Backbone.Collection.extend({
     model: NodeModel,
 
-    comparator: 'id',
+    comparator: function(a, b) {
+        var ha = a.get('hostname') || '';
+        var hb = b.get('hostname') || '';
+        if (ha !== hb) {
+            return ha < hb ? -1 : 1;
+        }
+        var ba = a.get('broadcast_address') || '';
+        var bb = b.get('broadcast_address') || '';
+        return ba < bb ? -1 : (ba > bb ? 1 : 0);
+    },
 
     constructor: function Nodes() {
         Backbone.Collection.prototype.constructor.apply(this, arguments);

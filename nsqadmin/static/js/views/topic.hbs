@@ -54,12 +54,12 @@
         </tr>
         {{/if}}
         <tr>
-            <th>NSQd Host</th>
-            <th>Depth</th>
-            <th>Memory + Disk</th>
-            <th>Messages</th>
+            <th data-sort-scope="nodes" data-sort="hostname_port">NSQd Host</th>
+            <th data-sort-scope="nodes" data-sort="depth" data-sort-type="number">Depth</th>
+            <th data-sort-scope="nodes" data-sort="memory_depth+backend_depth" data-sort-type="number">Memory + Disk</th>
+            <th data-sort-scope="nodes" data-sort="message_count" data-sort-type="number">Messages</th>
             {{#if graph_active}}<th>Rate</th>{{/if}}
-            <th>Channels</th>
+            <th data-sort-scope="nodes" data-sort="channels.length" data-sort-type="number">Channels</th>
             {{#each e2e_processing_latency.percentiles}}
                 <th>{{floatToPercent quantile}}<sup>{{percSuffix quantile}}</sup></th>
             {{/each}}
@@ -161,15 +161,15 @@
             </tr>
             {{/if}}
             <tr>
-                <th>Channel</th>
-                <th>Depth</th>
-                <th>Memory + Disk</th>
-                <th>In-Flight</th>
-                <th>Deferred</th>
-                <th>Requeued</th>
-                <th>Timed Out</th>
-                <th>Messages</th>
-                <th>Connections</th>
+                <th data-sort-scope="channels" data-sort="channel_name">Channel</th>
+                <th data-sort-scope="channels" data-sort="depth" data-sort-type="number">Depth</th>
+                <th data-sort-scope="channels" data-sort="memory_depth+backend_depth" data-sort-type="number">Memory + Disk</th>
+                <th data-sort-scope="channels" data-sort="in_flight_count" data-sort-type="number">In-Flight</th>
+                <th data-sort-scope="channels" data-sort="deferred_count" data-sort-type="number">Deferred</th>
+                <th data-sort-scope="channels" data-sort="requeue_count" data-sort-type="number">Requeued</th>
+                <th data-sort-scope="channels" data-sort="timeout_count" data-sort-type="number">Timed Out</th>
+                <th data-sort-scope="channels" data-sort="message_count" data-sort-type="number">Messages</th>
+                <th data-sort-scope="channels" data-sort="client_count" data-sort-type="number">Connections</th>
                 {{#each e2e_processing_latency.percentiles}}
                 <th>{{floatToPercent quantile}}<sup>{{percSuffix quantile}}</sup></th>
                 {{/each}}

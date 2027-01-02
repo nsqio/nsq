@@ -9,6 +9,17 @@ var TopicsView = BaseView.extend({
 
     template: require('./spinner.hbs'),
 
+    events: {
+        'click th[data-sort]': 'onSortHeader'
+    },
+
+    sortConfig: {
+        'collection': {
+            'path': ['collection'],
+            'defaultSort': [{'key': 'name', 'type': 'string'}]
+        }
+    },
+
     initialize: function() {
         BaseView.prototype.initialize.apply(this, arguments);
         this.listenTo(AppState, 'change:graph_interval', this.render);

@@ -49,12 +49,12 @@
         </tr>
         {{#each topics}}
         <tr>
-            <th colspan="3">Topic</th>
-            <th>Depth</th>
-            <th>Memory + Disk</th>
+            <th colspan="3" data-sort-scope="topics" data-sort="topic_name">Topic</th>
+            <th data-sort-scope="topics" data-sort="depth" data-sort-type="number">Depth</th>
+            <th data-sort-scope="topics" data-sort="memory_depth+backend_depth" data-sort-type="number">Memory + Disk</th>
             <th colspan="4"></th>
-            <th>Messages</th>
-            <th>Channels</th>
+            <th data-sort-scope="topics" data-sort="message_count" data-sort-type="number">Messages</th>
+            <th data-sort-scope="topics" data-sort="channels.length" data-sort-type="number">Channels</th>
         </tr>
         <tr class="info">
             <td colspan="3">
@@ -83,15 +83,15 @@
         {{#each channels}}
         <tr>
             <th width="25"></th>
-            <th colspan="2">Channel</th>
-            <th>Depth</th>
-            <th>Memory + Disk</th>
-            <th>In-Flight</th>
-            <th>Deferred</th>
-            <th>Requeued</th>
-            <th>Timed Out</th>
-            <th>Messages</th>
-            <th>Connections</th>
+            <th colspan="2" data-sort-scope="channels" data-sort="channel_name">Channel</th>
+            <th data-sort-scope="channels" data-sort="depth" data-sort-type="number">Depth</th>
+            <th data-sort-scope="channels" data-sort="memory_depth+backend_depth" data-sort-type="number">Memory + Disk</th>
+            <th data-sort-scope="channels" data-sort="in_flight_count" data-sort-type="number">In-Flight</th>
+            <th data-sort-scope="channels" data-sort="deferred_count" data-sort-type="number">Deferred</th>
+            <th data-sort-scope="channels" data-sort="requeue_count" data-sort-type="number">Requeued</th>
+            <th data-sort-scope="channels" data-sort="timeout_count" data-sort-type="number">Timed Out</th>
+            <th data-sort-scope="channels" data-sort="message_count" data-sort-type="number">Messages</th>
+            <th data-sort-scope="channels" data-sort="clients.length" data-sort-type="number">Connections</th>
         </tr>
         <tr class="warning">
             <td></td>
@@ -123,16 +123,16 @@
         {{else}}
         <tr>
             <th></th>
-            <th>Client Host</th>
-            <th>User-Agent</th>
+            <th data-sort-scope="clients" data-sort="hostname">Client Host</th>
+            <th data-sort-scope="clients" data-sort="user_agent">User-Agent</th>
             <th></th>
             <th>Attributes</th>
-            <th>In-Flight</th>
-            <th>Ready Count</th>
-            <th>Requeued</th>
-            <th>Finished</th>
-            <th>Messages</th>
-            <th>Connected</th>
+            <th data-sort-scope="clients" data-sort="in_flight_count" data-sort-type="number">In-Flight</th>
+            <th data-sort-scope="clients" data-sort="ready_count" data-sort-type="number">Ready Count</th>
+            <th data-sort-scope="clients" data-sort="requeue_count" data-sort-type="number">Requeued</th>
+            <th data-sort-scope="clients" data-sort="finish_count" data-sort-type="number">Finished</th>
+            <th data-sort-scope="clients" data-sort="message_count" data-sort-type="number">Messages</th>
+            <th data-sort-scope="clients" data-sort="connected" data-sort-type="number">Connected</th>
         </tr>
         {{#each clients}}
         <tr>

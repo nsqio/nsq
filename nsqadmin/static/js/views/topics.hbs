@@ -12,7 +12,7 @@
     {{#if collection.length}}
         <table class="table table-condensed table-bordered">
             <tr>
-                <th>Topic</th>
+                <th data-sort-scope="collection" data-sort="name">Topic</th>
                 {{#if graph_active}}<th width="120">Depth</th>{{/if}}
                 {{#if graph_active}}<th width="120">Messages</th>{{/if}}
                 {{#if graph_active}}<th width="120">Rate</th>{{/if}}

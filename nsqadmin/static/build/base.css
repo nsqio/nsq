@@ -242,3 +242,12 @@
     opacity: 1;
   }
 }
+th[data-sort] {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sort-caret {
+  margin-left: 4px;
+  font-size: 85%;
+}

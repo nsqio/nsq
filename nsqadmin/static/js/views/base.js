@@ -3,6 +3,8 @@ var _ = require('underscore');
 var Backbone = require('backbone');
 
 var AppState = require('../app_state');
+var Pubsub = require('../lib/pubsub');
+var tableSort = require('../lib/table_sort');
 
 var errorTemplate = require('./error.hbs');
 
@@ -20,19 +22,27 @@ var BaseView = Backbone.View.extend({
     initialize: function() {
         this.subviews = [];
         this.rendered = false;
+        this.sort = null;
+        this.renderData = null;
     },
 
     template: function() {},
 
     skippedRender: function() {},
 
+    sortConfig: {},
+
     render: function(data) {
         if (this.renderOnce && this.rendered) {
             this.skippedRender();
             return this;
         }
+        if (!(data === undefined || data instanceof Backbone.Model)) {
+            this.renderData = data;
+        }
         this.removeSubviews();
-        var ctx = this.getRenderCtx(data);
+        var ctx = this.getRenderCtx(this.renderData);
+        ctx = tableSort.applySort(ctx, this.sort, this.sortConfig);
         // console.log('render ctx: %o', ctx);
         var html = this.template(ctx);
         if (!this.removed) {
@@ -40,8 +50,39 @@ var BaseView = Backbone.View.extend({
             this.$el.append(html);
             this.postRender(ctx);
         }
+        this.markSortedColumn();
         this.rendered = true;
         return this;
+    },
+
+    markSortedColumn: function() {
+        var self = this;
+        this.$('th[data-sort]').each(function() {
+            var $th = $(this);
+            if (!self.sort) {
+                return;
+            }
+            if ($th.attr('data-sort-scope') === self.sort.scope &&
+                $th.attr('data-sort') === self.sort.key) {
+                $('<span class="sort-caret"></span>')
+                    .text(self.sort.desc ? '▼' : '▲')
+                    .appendTo($th);
+            }
+        });
+    },
+
+    onSortHeader: function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $th = $(e.currentTarget);
+        var scope = $th.attr('data-sort-scope');
+        var key = $th.attr('data-sort');
+        var type = $th.attr('data-sort-type') || 'string';
+        var desc = Boolean(this.sort && this.sort.scope === scope &&
+            this.sort.key === key && !this.sort.desc);
+        this.sort = {'scope': scope, 'key': key, 'type': type, 'desc': desc};
+        this.render();
+        Pubsub.trigger('view:ready');
     },
 
     getRenderCtx: function(data) {

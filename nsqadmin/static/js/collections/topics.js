@@ -8,7 +8,7 @@ var Topic = require('../models/topic');
 var Topics = Backbone.Collection.extend({
     model: Topic,
 
-    comparator: 'id',
+    comparator: 'name',
 
     constructor: function Topics() {
         Backbone.Collection.prototype.constructor.apply(this, arguments);

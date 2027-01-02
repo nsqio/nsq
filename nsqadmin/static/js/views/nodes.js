@@ -13,7 +13,18 @@ var NodesView = BaseView.extend({
     template: require('./spinner.hbs'),
 
     events: {
-        'click .conn-count': 'onClickConnCount'
+        'click .conn-count': 'onClickConnCount',
+        'click th[data-sort]': 'onSortHeader'
+    },
+
+    sortConfig: {
+        'collection': {
+            'path': ['collection'],
+            'defaultSort': [
+                {'key': 'hostname', 'type': 'string'},
+                {'key': 'broadcast_address', 'type': 'string'}
+            ]
+        }
     },
 
     initialize: function() {

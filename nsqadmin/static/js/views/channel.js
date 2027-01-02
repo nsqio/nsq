@@ -16,7 +16,23 @@ var ChannelView = BaseView.extend({
 
     events: {
         'click .channel-actions button': 'channelAction',
-        'click .popup': 'showDeliveryBreakdown'
+        'click .popup': 'showDeliveryBreakdown',
+        'click th[data-sort]': 'onSortHeader'
+    },
+
+    sortConfig: {
+        'nodes': {
+            'path': ['nodes'],
+            'defaultSort': [
+                {'key': 'hostname', 'type': 'string'},
+                {'key': 'node', 'type': 'string'}
+            ]
+        },
+        // clients keep the server-side topology ordering unless explicitly sorted
+        'clients': {
+            'path': ['clients'],
+            'defaultSort': null
+        }
     },
 
     initialize: function() {
@@ -36,7 +52,7 @@ var ChannelView = BaseView.extend({
         e.preventDefault();
         e.stopPropagation();
         var popup = document.getElementById($(e.currentTarget).data('id'));
-        popup.classList.toggle("show");
+        popup.classList.toggle('show');
     },
 
     channelAction: function(e) {

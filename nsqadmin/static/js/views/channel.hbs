@@ -57,16 +57,16 @@
             {{/if}}
         </tr>
         <tr>
-            <th>NSQd Host</th>
-            <th>Depth</th>
-            <th>Memory + Disk</th>
-            <th>In-Flight</th>
-            <th>Deferred</th>
-            <th>Requeued</th>
-            <th>Timed Out</th>
-            <th>Messages</th>
+            <th data-sort-scope="nodes" data-sort="hostname_port">NSQd Host</th>
+            <th data-sort-scope="nodes" data-sort="depth" data-sort-type="number">Depth</th>
+            <th data-sort-scope="nodes" data-sort="memory_depth+backend_depth" data-sort-type="number">Memory + Disk</th>
+            <th data-sort-scope="nodes" data-sort="in_flight_count" data-sort-type="number">In-Flight</th>
+            <th data-sort-scope="nodes" data-sort="deferred_count" data-sort-type="number">Deferred</th>
+            <th data-sort-scope="nodes" data-sort="requeue_count" data-sort-type="number">Requeued</th>
+            <th data-sort-scope="nodes" data-sort="timeout_count" data-sort-type="number">Timed Out</th>
+            <th data-sort-scope="nodes" data-sort="message_count" data-sort-type="number">Messages</th>
             {{#if graph_active}}<th>Rate</th>{{/if}}
-            <th>Connections</th>
+            <th data-sort-scope="nodes" data-sort="client_count" data-sort-type="number">Connections</th>
             {{#if delivery_msg_count}}<th style="width: 130px">Delivery</th>{{/if}}
             {{#each e2e_processing_latency.percentiles}}
                 <th>{{floatToPercent quantile}}<sup>{{percSuffix quantile}}</sup></th>
@@ -196,16 +196,16 @@
         {{else}}
         <table class="table table-bordered table-condensed">
             <tr>
-                <th>Client Host</th>
-                <th>User-Agent</th>
+                <th data-sort-scope="clients" data-sort="hostname_port">Client Host</th>
+                <th data-sort-scope="clients" data-sort="user_agent">User-Agent</th>
                 <th>Attributes</th>
-                <th>NSQd Host</th>
-                <th>In-Flight</th>
-                <th>Ready Count</th>
-                <th>Finished</th>
-                <th>Requeued</th>
-                <th>Messages</th>
-                <th>Connected</th>
+                <th data-sort-scope="clients" data-sort="node">NSQd Host</th>
+                <th data-sort-scope="clients" data-sort="in_flight_count" data-sort-type="number">In-Flight</th>
+                <th data-sort-scope="clients" data-sort="ready_count" data-sort-type="number">Ready Count</th>
+                <th data-sort-scope="clients" data-sort="finish_count" data-sort-type="number">Finished</th>
+                <th data-sort-scope="clients" data-sort="requeue_count" data-sort-type="number">Requeued</th>
+                <th data-sort-scope="clients" data-sort="message_count" data-sort-type="number">Messages</th>
+                <th data-sort-scope="clients" data-sort="connected" data-sort-type="number">Connected</th>
             </tr>
             {{#each clients}}
             <tr class={{#if (and node_topology_zone (eq topology_zone node_topology_zone))}}"bg-zone-local"{{/if}}{{#if (and node_topology_region (eq topology_region node_topology_region))}}"bg-region-local"{{/if}}>

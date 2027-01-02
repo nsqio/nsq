@@ -8,10 +8,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"testing"
 	"time"
 
+	nsq "github.com/nsqio/go-nsq"
 	"github.com/nsqio/nsq/internal/clusterinfo"
 	"github.com/nsqio/nsq/internal/test"
 	"github.com/nsqio/nsq/internal/version"
@@ -743,4 +745,120 @@ func TestHTTPTopicActionPOSTRejectsNonJSON(t *testing.T) {
 	test.Nil(t, err)
 	_ = resp.Body.Close()
 	test.Equal(t, 415, resp.StatusCode)
+}
+
+func connectSharedHostConsumer(t *testing.T, tcpAddr net.Addr, topic, channel, clientID, hostname string) net.Conn {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", tcpAddr.String(), 5*time.Second)
+	test.Nil(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = conn.Write([]byte("  V2"))
+	test.Nil(t, err)
+
+	cmd, err := nsq.Identify(map[string]interface{}{
+		"client_id": clientID,
+		"hostname":  hostname,
+	})
+	test.Nil(t, err)
+	_, err = cmd.WriteTo(conn)
+	test.Nil(t, err)
+
+	resp, err := nsq.ReadResponse(conn)
+	test.Nil(t, err)
+	frameType, _, err := nsq.UnpackResponse(resp)
+	test.Nil(t, err)
+	test.Equal(t, nsq.FrameTypeResponse, frameType)
+
+	_, err = nsq.Subscribe(topic, channel).WriteTo(conn)
+	test.Nil(t, err)
+
+	resp, err = nsq.ReadResponse(conn)
+	test.Nil(t, err)
+	frameType, data, err := nsq.UnpackResponse(resp)
+	test.Nil(t, err)
+	test.Equal(t, nsq.FrameTypeResponse, frameType)
+	test.Equal(t, "OK", string(data))
+	return conn
+}
+
+func TestHTTPNodeClientOrderConsistentAcrossRefresh(t *testing.T) {
+	dataPath, nsqds, nsqlookupds, nsqadmin1 := bootstrapNSQCluster(t)
+	defer func() { _ = os.RemoveAll(dataPath) }()
+	defer nsqds[0].Exit()
+	defer nsqlookupds[0].Exit()
+	defer nsqadmin1.Exit()
+
+	topicName := "test_node_clients_order"
+	channelName := "ch_clients"
+	clientIDs := []string{"app-7", "app-2", "app-9", "app-1", "app-5", "app-4", "app-8", "app-3"}
+	for _, id := range clientIDs {
+		connectSharedHostConsumer(t, nsqds[0].RealTCPAddr(), topicName, channelName, id, "shared-app-host")
+	}
+
+	nodeAddr := nsqds[0].RealHTTPAddr().String()
+	url := fmt.Sprintf("http://%s/api/nodes/%s", nsqadmin1.RealHTTPAddr(), nodeAddr)
+
+	var expected []string
+	for i := 0; i < 20; i++ {
+		resp, err := http.Get(url)
+		test.Nil(t, err)
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		test.Nil(t, err)
+
+		doc := NodeStatsDoc{}
+		test.Nil(t, json.Unmarshal(body, &doc))
+		test.Equal(t, 1, len(doc.TopicStats))
+		test.Equal(t, 1, len(doc.TopicStats[0].Channels))
+
+		clients := doc.TopicStats[0].Channels[0].Clients
+		var got []string
+		for _, c := range clients {
+			got = append(got, c.ClientID)
+		}
+		if i == 0 {
+			if len(got) != len(clientIDs) {
+				t.Fatalf("expected %d clients, got %d", len(clientIDs), len(got))
+			}
+			expected = got
+			sortedExpected := append([]string(nil), clientIDs...)
+			sort.Strings(sortedExpected)
+			test.Equal(t, sortedExpected, got)
+		}
+		test.Equal(t, expected, got)
+
+		// clients sharing a hostname must be ordered deterministically by ClientID
+		for j := 1; j < len(clients); j++ {
+			prev, cur := clients[j-1], clients[j]
+			ordered := prev.Hostname < cur.Hostname ||
+				(prev.Hostname == cur.Hostname && prev.ClientID < cur.ClientID)
+			if !ordered {
+				t.Fatalf("clients not sorted by (hostname, client_id): %q before %q (hostnames %q, %q)",
+					prev.ClientID, cur.ClientID, prev.Hostname, cur.Hostname)
+			}
+		}
+	}
+
+	// same shared-host clients must also stay stable on the channel stats endpoint
+	chURL := fmt.Sprintf("http://%s/api/topics/%s/%s", nsqadmin1.RealHTTPAddr(), topicName, channelName)
+	var prevOrder []string
+	for i := 0; i < 20; i++ {
+		resp, err := http.Get(chURL)
+		test.Nil(t, err)
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		test.Nil(t, err)
+		doc := ChannelStatsDoc{}
+		test.Nil(t, json.Unmarshal(body, &doc))
+		var got []string
+		for _, c := range doc.Clients {
+			got = append(got, c.ClientID+"@"+c.Node)
+		}
+		if i == 0 {
+			prevOrder = got
+		} else {
+			test.Equal(t, prevOrder, got)
+		}
+	}
 }
