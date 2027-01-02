@@ -697,6 +697,18 @@ func TestDPUB(t *testing.T) {
 	t.Logf("frameType: %d, data: %s", frameType, data)
 	test.Equal(t, frameTypeError, frameType)
 	test.Equal(t, "E_INVALID DPUB defer timeout 3600100 out of range 0-3600000", string(data))
+
+	// duration overflowing time.Duration
+	conn2, err := mustConnectNSQD(tcpAddr)
+	test.Nil(t, err)
+	defer func() { _ = conn2.Close() }()
+	identify(t, conn2, nil, frameTypeResponse)
+	_, err = fmt.Fprintf(conn2, "DPUB %s 18446744073710\n", topicName)
+	test.Nil(t, err)
+	resp, _ = nsq.ReadResponse(conn2)
+	frameType, data, _ = nsq.UnpackResponse(resp)
+	test.Equal(t, frameTypeError, frameType)
+	test.Equal(t, "E_INVALID DPUB defer timeout 18446744073710 out of range 0-3600000", string(data))
 }
 
 func TestTouch(t *testing.T) {
@@ -2109,3 +2121,52 @@ func BenchmarkProtocolV2MultiSub2(b *testing.B)  { benchmarkProtocolV2MultiSub(b
 func BenchmarkProtocolV2MultiSub4(b *testing.B)  { benchmarkProtocolV2MultiSub(b, 4) }
 func BenchmarkProtocolV2MultiSub8(b *testing.B)  { benchmarkProtocolV2MultiSub(b, 8) }
 func BenchmarkProtocolV2MultiSub16(b *testing.B) { benchmarkProtocolV2MultiSub(b, 16) }
+
+func TestReqTimeoutOverflow(t *testing.T) {
+	for _, rawTimeout := range []string{"18446744073710", "9223372036855"} {
+		t.Run(rawTimeout, func(t *testing.T) {
+			opts := NewOptions()
+			opts.Logger = test.NewTestLogger(t)
+			opts.MaxReqTimeout = 100 * time.Second
+			tcpAddr, _, nsqd := mustStartNSQD(opts)
+			defer func() { _ = os.RemoveAll(opts.DataPath) }()
+			defer nsqd.Exit()
+
+			topicName := "test_req_timeout_overflow" + strconv.Itoa(int(time.Now().UnixNano()))
+			topic := nsqd.GetTopic(topicName)
+			channel := topic.GetChannel("ch")
+			msg := NewMessage(topic.GenerateID(), []byte("test"))
+			err := topic.PutMessage(msg)
+			test.Nil(t, err)
+
+			conn, err := mustConnectNSQD(tcpAddr)
+			test.Nil(t, err)
+			defer func() { _ = conn.Close() }()
+
+			identify(t, conn, nil, frameTypeResponse)
+			sub(t, conn, topicName, "ch")
+			_, err = nsq.Ready(1).WriteTo(conn)
+			test.Nil(t, err)
+
+			resp, err := nsq.ReadResponse(conn)
+			test.Nil(t, err)
+			frameType, data, _ := nsq.UnpackResponse(resp)
+			msgOut, _ := decodeMessage(data)
+			test.Equal(t, frameTypeMessage, frameType)
+			test.Equal(t, msg.ID, msgOut.ID)
+
+			minTs := time.Now().Add(opts.MaxReqTimeout).UnixNano()
+			_, err = fmt.Fprintf(conn, "REQ %s %s\n", msg.ID, rawTimeout)
+			test.Nil(t, err)
+
+			time.Sleep(100 * time.Millisecond)
+
+			channel.deferredMutex.Lock()
+			pqItem := channel.deferredMessages[msg.ID]
+			channel.deferredMutex.Unlock()
+
+			test.NotNil(t, pqItem)
+			test.Equal(t, true, pqItem.Priority >= minTs)
+		})
+	}
+}

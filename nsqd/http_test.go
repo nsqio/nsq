@@ -986,3 +986,23 @@ func BenchmarkHTTPpub(b *testing.B) {
 	b.StopTimer()
 	nsqd.Exit()
 }
+
+func TestHTTPpubDeferOverflow(t *testing.T) {
+	opts := NewOptions()
+	opts.Logger = test.NewTestLogger(t)
+	_, httpAddr, nsqd := mustStartNSQD(opts)
+	defer func() { _ = os.RemoveAll(opts.DataPath) }()
+	defer nsqd.Exit()
+
+	topicName := "test_http_pub_defer_overflow" + strconv.Itoa(int(time.Now().Unix()))
+	for _, rawDefer := range []string{"18446744073710", "9223372036855"} {
+		buf := bytes.NewBuffer([]byte("test message"))
+		url := fmt.Sprintf("http://%s/pub?topic=%s&defer=%s", httpAddr, topicName, rawDefer)
+		resp, err := http.Post(url, "application/octet-stream", buf)
+		test.Nil(t, err)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		test.Equal(t, 400, resp.StatusCode)
+		test.Equal(t, true, bytes.Contains(body, []byte("INVALID_DEFER")))
+	}
+}

@@ -773,20 +773,16 @@ func (p *protocolV2) REQ(client *clientV2, params [][]byte) ([]byte, error) {
 		return nil, protocol.NewFatalClientErr(err, "E_INVALID",
 			fmt.Sprintf("REQ could not parse timeout %s", params[2]))
 	}
-	timeoutDuration := time.Duration(timeoutMs) * time.Millisecond
-
 	maxReqTimeout := p.nsqd.getOpts().MaxReqTimeout
-	clampedTimeout := timeoutDuration
+	maxReqTimeoutMs := uint64(maxReqTimeout / time.Millisecond)
 
-	if timeoutDuration < 0 {
-		clampedTimeout = 0
-	} else if timeoutDuration > maxReqTimeout {
-		clampedTimeout = maxReqTimeout
-	}
-	if clampedTimeout != timeoutDuration {
-		p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] REQ timeout %d out of range 0-%d. Setting to %d",
-			client, timeoutDuration, maxReqTimeout, clampedTimeout)
-		timeoutDuration = clampedTimeout
+	var timeoutDuration time.Duration
+	if timeoutMs > maxReqTimeoutMs {
+		p.nsqd.logf(LOG_INFO, "PROTOCOL(V2): [%s] REQ timeout %dms out of range 0-%d. Setting to %d",
+			client, timeoutMs, maxReqTimeout, maxReqTimeout)
+		timeoutDuration = maxReqTimeout
+	} else {
+		timeoutDuration = time.Duration(timeoutMs) * time.Millisecond
 	}
 
 	err = client.Channel.RequeueMessage(client.ID, *id, timeoutDuration)
@@ -935,13 +931,13 @@ func (p *protocolV2) DPUB(client *clientV2, params [][]byte) ([]byte, error) {
 		return nil, protocol.NewFatalClientErr(err, "E_INVALID",
 			fmt.Sprintf("DPUB could not parse defer timeout %s", params[2]))
 	}
-	timeoutDuration := time.Duration(timeoutMs) * time.Millisecond
-
-	if timeoutDuration < 0 || timeoutDuration > p.nsqd.getOpts().MaxDeferTimeout {
+	maxDeferTimeout := p.nsqd.getOpts().MaxDeferTimeout
+	if timeoutMs > uint64(maxDeferTimeout/time.Millisecond) {
 		return nil, protocol.NewFatalClientErr(nil, "E_INVALID",
 			fmt.Sprintf("DPUB defer timeout %d out of range 0-%d",
-				timeoutMs, p.nsqd.getOpts().MaxDeferTimeout/time.Millisecond))
+				timeoutMs, maxDeferTimeout/time.Millisecond))
 	}
+	timeoutDuration := time.Duration(timeoutMs) * time.Millisecond
 
 	bodyLen, err := readLen(client.Reader, client.lenSlice)
 	if err != nil {

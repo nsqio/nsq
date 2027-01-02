@@ -244,10 +244,11 @@ func (s *httpServer) doPUB(w http.ResponseWriter, req *http.Request, ps httprout
 		if err != nil {
 			return nil, http_api.Err{Code: 400, Text: "INVALID_DEFER"}
 		}
-		deferred = time.Duration(di) * time.Millisecond
-		if deferred < 0 || deferred > s.nsqd.getOpts().MaxDeferTimeout {
+		maxDeferTimeout := s.nsqd.getOpts().MaxDeferTimeout
+		if di < 0 || di > int64(maxDeferTimeout/time.Millisecond) {
 			return nil, http_api.Err{Code: 400, Text: "INVALID_DEFER"}
 		}
+		deferred = time.Duration(di) * time.Millisecond
 	}
 
 	msg := NewMessage(topic.GenerateID(), body)
