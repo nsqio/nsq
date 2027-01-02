@@ -90,6 +90,9 @@ func (q *Quantile) QueryHandler() *quantile.Stream {
 }
 
 func (q *Quantile) IsDataStale(now time.Time) bool {
+	if q.MoveWindowTime <= 0 {
+		return false
+	}
 	return now.After(q.lastMoveWindow.Add(q.MoveWindowTime))
 }
 

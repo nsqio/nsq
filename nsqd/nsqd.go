@@ -144,6 +144,9 @@ func New(opts *Options) (*NSQD, error) {
 			return nil, fmt.Errorf("invalid E2E processing latency percentile: %v", v)
 		}
 	}
+	if len(opts.E2EProcessingLatencyPercentiles) > 0 && opts.E2EProcessingLatencyWindowTime <= 0 {
+		return nil, fmt.Errorf("invalid E2E processing latency window time: %v", opts.E2EProcessingLatencyWindowTime)
+	}
 
 	n.logf(LOG_INFO, version.String("nsqd"))
 	n.logf(LOG_INFO, "ID: %d", opts.ID)
