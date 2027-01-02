@@ -5,6 +5,7 @@ import "time"
 type Options struct {
 	Topics               []string      `flag:"topic"`
 	TopicPattern         string        `flag:"topic-pattern"`
+	TopicExcludePattern  string        `flag:"topic-exclude-pattern"`
 	TopicRefreshInterval time.Duration `flag:"topic-refresh"`
 	Channel              string        `flag:"channel"`
 

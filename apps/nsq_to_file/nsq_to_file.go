@@ -38,6 +38,7 @@ func flagSet() *flag.FlagSet {
 	fs.Bool("skip-empty-files", false, "skip writing empty files")
 	fs.Duration("topic-refresh", time.Minute, "how frequently the topic list should be refreshed")
 	fs.String("topic-pattern", "", "only log topics matching the following pattern")
+	fs.String("topic-exclude-pattern", "", "exclude topics matching this Go regexp, including explicit topics (overrides --topic-pattern)")
 
 	fs.Int64("rotate-size", 0, "rotate the file when it grows bigger than `rotate-size` bytes")
 	fs.Duration("rotate-interval", 0, "rotate the file every duration")
