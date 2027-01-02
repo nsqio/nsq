@@ -11,17 +11,17 @@
     <div class="col-md-12">
         <table class="table table-condensed table-bordered">
             <tr>
-                <th>Hostname</th>
-                <th>Broadcast Address</th>
-                <th>TCP Port</th>
-                <th>HTTP Port</th>
-                <th>Version</th>
-                <th>Region</th>
-                <th>Zone</th>
+                <th data-sort-scope="collection" data-sort="hostname">Hostname</th>
+                <th data-sort-scope="collection" data-sort="broadcast_address">Broadcast Address</th>
+                <th data-sort-scope="collection" data-sort="tcp_port" data-sort-type="number">TCP Port</th>
+                <th data-sort-scope="collection" data-sort="http_port" data-sort-type="number">HTTP Port</th>
+                <th data-sort-scope="collection" data-sort="version">Version</th>
+                <th data-sort-scope="collection" data-sort="topology_region">Region</th>
+                <th data-sort-scope="collection" data-sort="topology_zone">Zone</th>
                 {{#if nsqlookupd.length}}
-                <th>Lookupd Conns.</th>
+                <th data-sort-scope="collection" data-sort="remote_addresses.length" data-sort-type="number">Lookupd Conns.</th>
                 {{/if}}
-                <th>Topics</th>
+                <th data-sort-scope="collection" data-sort="topics.length" data-sort-type="number">Topics</th>
             </tr>
             {{#each collection}}
             <tr {{#if out_of_date}}class="warning"{{/if}}>

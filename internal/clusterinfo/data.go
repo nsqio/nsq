@@ -395,6 +395,7 @@ func (c *ClusterInfo) GetNSQDProducers(nsqdHTTPAddrs []string) (Producers, error
 			for _, t := range statsResp.Topics {
 				producerTopics = append(producerTopics, ProducerTopic{Topic: t.Name})
 			}
+			sort.Sort(producerTopics)
 
 			version, err := semver.Parse(infoResp.Version)
 			if err != nil {
@@ -421,6 +422,9 @@ func (c *ClusterInfo) GetNSQDProducers(nsqdHTTPAddrs []string) (Producers, error
 	if len(errs) == len(nsqdHTTPAddrs) {
 		return nil, fmt.Errorf("failed to query any nsqd: %s", ErrList(errs))
 	}
+
+	sort.Sort(ProducersByHost{producers})
+
 	if len(errs) > 0 {
 		return producers, ErrList(errs)
 	}
@@ -595,6 +599,9 @@ func (c *ClusterInfo) GetNSQDStats(producers Producers,
 					continue
 				}
 				topicStatsList = append(topicStatsList, topic)
+				sort.Slice(topic.Channels, func(i, j int) bool {
+					return topic.Channels[i].ChannelName < topic.Channels[j].ChannelName
+				})
 
 				for _, channel := range topic.Channels {
 					channel.Node = addr
@@ -602,6 +609,7 @@ func (c *ClusterInfo) GetNSQDStats(producers Producers,
 					channel.TopicName = topic.TopicName
 					channel.MemoryDepth = channel.Depth - channel.BackendDepth
 					channel.DeliveryMsgCount = channel.ZoneLocalMsgCount + channel.RegionLocalMsgCount + channel.GlobalMsgCount
+					sort.Sort(ClientsByHost{ClientStatsList: channel.Clients})
 					key := channel.ChannelName
 					if selectedTopic == "" {
 						key = fmt.Sprintf("%s:%s", topic.TopicName, channel.ChannelName)

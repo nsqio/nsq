@@ -15,7 +15,22 @@ var TopicView = BaseView.extend({
     template: require('./spinner.hbs'),
 
     events: {
-        'click .topic-actions button': 'topicAction'
+        'click .topic-actions button': 'topicAction',
+        'click th[data-sort]': 'onSortHeader'
+    },
+
+    sortConfig: {
+        'nodes': {
+            'path': ['nodes'],
+            'defaultSort': [
+                {'key': 'hostname', 'type': 'string'},
+                {'key': 'node', 'type': 'string'}
+            ]
+        },
+        'channels': {
+            'path': ['channels'],
+            'defaultSort': [{'key': 'channel_name', 'type': 'string'}]
+        }
     },
 
     initialize: function() {

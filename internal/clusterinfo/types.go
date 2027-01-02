@@ -141,6 +141,9 @@ func (t *TopicStats) Add(a *TopicStats) {
 			t.Channels = append(t.Channels, aChannelStats)
 		}
 	}
+	sort.Slice(t.Channels, func(i, j int) bool {
+		return t.Channels[i].ChannelName < t.Channels[j].ChannelName
+	})
 	t.NodeStats = append(t.NodeStats, a)
 	sort.Sort(TopicStatsByHost{t.NodeStats})
 	if t.E2eProcessingLatency == nil {
@@ -272,7 +275,10 @@ type ChannelStatsByHost struct {
 }
 
 func (c ChannelStatsByHost) Less(i, j int) bool {
-	return c.ChannelStatsList[i].Hostname < c.ChannelStatsList[j].Hostname
+	if c.ChannelStatsList[i].Hostname != c.ChannelStatsList[j].Hostname {
+		return c.ChannelStatsList[i].Hostname < c.ChannelStatsList[j].Hostname
+	}
+	return c.ChannelStatsList[i].Node < c.ChannelStatsList[j].Node
 }
 
 type ClientStatsList []*ClientStats
@@ -285,7 +291,20 @@ type ClientsByHost struct {
 }
 
 func (c ClientsByHost) Less(i, j int) bool {
-	return c.ClientStatsList[i].Hostname < c.ClientStatsList[j].Hostname
+	return lessClientIdentity(c.ClientStatsList[i], c.ClientStatsList[j])
+}
+
+func lessClientIdentity(a, b *ClientStats) bool {
+	if a.Hostname != b.Hostname {
+		return a.Hostname < b.Hostname
+	}
+	if a.ClientID != b.ClientID {
+		return a.ClientID < b.ClientID
+	}
+	if a.RemoteAddress != b.RemoteAddress {
+		return a.RemoteAddress < b.RemoteAddress
+	}
+	return a.Node < b.Node
 }
 
 type ClientStatsByNodeTopology struct {
@@ -293,28 +312,33 @@ type ClientStatsByNodeTopology struct {
 }
 
 func (c ClientStatsByNodeTopology) Less(i, j int) bool {
-	// if its the same node, sort by topology
-	if c.ClientStatsList[i].Node == c.ClientStatsList[j].Node {
-		region := c.ClientStatsList[i].NodeTopologyRegion
-		zone := c.ClientStatsList[i].NodeTopologyZone
-
-		switch {
-		case c.ClientStatsList[i].TopologyRegion == region && c.ClientStatsList[i].TopologyZone == zone:
-			return true
-		case c.ClientStatsList[j].TopologyRegion == region && c.ClientStatsList[j].TopologyZone == zone:
-			return false
-		case c.ClientStatsList[i].TopologyRegion == region:
-			return true
-		case c.ClientStatsList[j].TopologyRegion == region:
-			return false
-		default:
-			if c.ClientStatsList[i].TopologyRegion == c.ClientStatsList[j].TopologyRegion {
-				return c.ClientStatsList[i].TopologyZone < c.ClientStatsList[j].TopologyZone
-			}
-			return c.ClientStatsList[i].TopologyRegion < c.ClientStatsList[j].TopologyRegion
-		}
+	a := c.ClientStatsList[i]
+	b := c.ClientStatsList[j]
+	if a.Node != b.Node {
+		return a.Node < b.Node
 	}
-	return c.ClientStatsList[i].Node < c.ClientStatsList[j].Node
+	// if its the same node, sort by topology
+	aTier, bTier := clientTopologyTier(a), clientTopologyTier(b)
+	if aTier != bTier {
+		return aTier < bTier
+	}
+	if a.TopologyRegion != b.TopologyRegion {
+		return a.TopologyRegion < b.TopologyRegion
+	}
+	if a.TopologyZone != b.TopologyZone {
+		return a.TopologyZone < b.TopologyZone
+	}
+	return lessClientIdentity(a, b)
+}
+
+func clientTopologyTier(s *ClientStats) int {
+	if s.TopologyRegion == s.NodeTopologyRegion && s.TopologyZone == s.NodeTopologyZone {
+		return 0
+	}
+	if s.TopologyRegion == s.NodeTopologyRegion {
+		return 1
+	}
+	return 2
 }
 
 type TopicStatsList []*TopicStats
@@ -327,7 +351,10 @@ type TopicStatsByHost struct {
 }
 
 func (c TopicStatsByHost) Less(i, j int) bool {
-	return c.TopicStatsList[i].Hostname < c.TopicStatsList[j].Hostname
+	if c.TopicStatsList[i].Hostname != c.TopicStatsList[j].Hostname {
+		return c.TopicStatsList[i].Hostname < c.TopicStatsList[j].Hostname
+	}
+	return c.TopicStatsList[i].Node < c.TopicStatsList[j].Node
 }
 
 type Producers []*Producer
@@ -357,5 +384,15 @@ type ProducersByHost struct {
 }
 
 func (c ProducersByHost) Less(i, j int) bool {
-	return c.Producers[i].Hostname < c.Producers[j].Hostname
+	a, b := c.Producers[i], c.Producers[j]
+	if a.Hostname != b.Hostname {
+		return a.Hostname < b.Hostname
+	}
+	if a.BroadcastAddress != b.BroadcastAddress {
+		return a.BroadcastAddress < b.BroadcastAddress
+	}
+	if a.TCPPort != b.TCPPort {
+		return a.TCPPort < b.TCPPort
+	}
+	return a.HTTPPort < b.HTTPPort
 }
