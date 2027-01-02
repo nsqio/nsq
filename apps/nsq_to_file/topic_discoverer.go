@@ -43,7 +43,7 @@ func (t *TopicDiscoverer) updateTopics(topics []string) {
 		}
 
 		if !t.isTopicAllowed(topic) {
-			t.logf(lg.WARN, "skipping topic %s (doesn't match pattern %s)", topic, t.opts.TopicPattern)
+			t.logf(lg.WARN, "skipping topic %s (doesn't match topic pattern %q or matches topic exclude pattern %q)", topic, t.opts.TopicPattern, t.opts.TopicExcludePattern)
 			continue
 		}
 
@@ -93,12 +93,18 @@ forloop:
 }
 
 func (t *TopicDiscoverer) isTopicAllowed(topic string) bool {
-	if t.opts.TopicPattern == "" {
-		return true
+	if t.opts.TopicPattern != "" {
+		match, err := regexp.MatchString(t.opts.TopicPattern, topic)
+		if err != nil || !match {
+			return false
+		}
 	}
-	match, err := regexp.MatchString(t.opts.TopicPattern, topic)
-	if err != nil {
-		return false
+
+	if t.opts.TopicExcludePattern != "" {
+		match, err := regexp.MatchString(t.opts.TopicExcludePattern, topic)
+		if err != nil || match {
+			return false
+		}
 	}
-	return match
+	return true
 }
