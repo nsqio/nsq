@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/mreiferson/go-options"
@@ -24,6 +25,7 @@ func TestConfigFlagParsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s", err)
 	}
+
 	defer f.Close()
 	toml.DecodeReader(f, &cfg)
 	cfg["log_level"] = "debug"
@@ -37,5 +39,32 @@ func TestConfigFlagParsing(t *testing.T) {
 	}
 	if opts.LogLevel != lg.DEBUG {
 		t.Fatalf("log level: want debug, got %s", opts.LogLevel.String())
+	}
+}
+
+func TestInitialGracePeriodOptions(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		cfg  config
+		want time.Duration
+	}{
+		{"default", nil, nil, 0},
+		{"config", nil, config{"initial_grace_period": "12s"}, 12 * time.Second},
+		{"flag", []string{"--initial-grace-period=23s"}, nil, 23 * time.Second},
+		{"flag overrides config", []string{"--initial-grace-period=23s"}, config{"initial_grace_period": "12s"}, 23 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := nsqd.NewOptions()
+			flagSet := nsqdFlagSet(opts)
+			if err := flagSet.Parse(tt.args); err != nil {
+				t.Fatal(err)
+			}
+			options.Resolve(opts, flagSet, tt.cfg)
+			if opts.InitialGracePeriod != tt.want {
+				t.Errorf("InitialGracePeriod = %v, want %v", opts.InitialGracePeriod, tt.want)
+			}
+		})
 	}
 }

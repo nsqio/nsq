@@ -117,7 +117,7 @@ func New(opts *Options) (*NSQD, error) {
 	}
 
 	if opts.InitialGracePeriod < 0 || opts.InitialGracePeriod > 300*time.Second {
-		return nil, errors.New("--intial-grace-period must be [0,300s]")
+		return nil, errors.New("--initial-grace-period must be [0,300s]")
 	}
 
 	if opts.TLSClientAuthPolicy != "" && opts.TLSRequired == TLSNotRequired {
