@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -257,4 +258,50 @@ func TestChannelHealth(t *testing.T) {
 	err = resp.Body.Close()
 	test.Nil(t, err)
 	test.Equal(t, "OK", string(body))
+}
+
+// ensure that a REQ racing with Close can't take a message out of in-flight
+// where flush would miss it
+func TestChannelRequeueWhileExiting(t *testing.T) {
+	for _, timeout := range []time.Duration{0, time.Minute} {
+		t.Run(timeout.String(), func(t *testing.T) {
+			opts := NewOptions()
+			opts.Logger = test.NewTestLogger(t)
+			_, _, nsqd := mustStartNSQD(opts)
+			defer func() { _ = os.RemoveAll(opts.DataPath) }()
+			defer nsqd.Exit()
+
+			topicName := "test_requeue_exiting" + strconv.Itoa(int(time.Now().Unix()))
+			topic := nsqd.GetTopic(topicName)
+			channel := topic.GetChannel("ch")
+
+			msg := NewMessage(topic.GenerateID(), []byte("test"))
+			err := channel.StartInFlightTimeout(msg, 0, opts.MsgTimeout)
+			test.Nil(t, err)
+
+			// do what exit() does, but give the REQ time to run before flush()
+			channel.exitMutex.Lock()
+			atomic.StoreInt32(&channel.exitFlag, 1)
+			errChan := make(chan error, 1)
+			go func() {
+				errChan <- channel.RequeueMessage(0, msg.ID, timeout)
+			}()
+			time.Sleep(50 * time.Millisecond)
+
+			channel.inFlightMutex.Lock()
+			_, inFlight := channel.inFlightMessages[msg.ID]
+			channel.inFlightMutex.Unlock()
+			flushErr := channel.flush()
+			depth := channel.backend.Depth()
+			closeErr := channel.backend.Close()
+			channel.exitMutex.Unlock()
+			err = <-errChan
+
+			test.Equal(t, true, inFlight)
+			test.Nil(t, flushErr)
+			test.Equal(t, int64(1), depth)
+			test.Nil(t, closeErr)
+			test.NotNil(t, err)
+		})
+	}
 }

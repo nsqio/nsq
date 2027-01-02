@@ -438,6 +438,15 @@ func (c *Channel) FinishMessage(clientID int64, id MessageID) error {
 //
 //	and requeue a message (aka "deferred requeue")
 func (c *Channel) RequeueMessage(clientID int64, id MessageID, timeout time.Duration) error {
+	// hold exitMutex until the message is queued again, otherwise exit() could
+	// flush while it is neither in-flight nor queued, and it would be lost
+	c.exitMutex.RLock()
+	defer c.exitMutex.RUnlock()
+
+	if c.Exiting() {
+		return errors.New("exiting")
+	}
+
 	// remove from inflight first
 	msg, err := c.popInFlightMessage(clientID, id)
 	if err != nil {
@@ -447,14 +456,7 @@ func (c *Channel) RequeueMessage(clientID int64, id MessageID, timeout time.Dura
 	atomic.AddUint64(&c.requeueCount, 1)
 
 	if timeout == 0 {
-		c.exitMutex.RLock()
-		if c.Exiting() {
-			c.exitMutex.RUnlock()
-			return errors.New("exiting")
-		}
-		err := c.put(msg)
-		c.exitMutex.RUnlock()
-		return err
+		return c.put(msg)
 	}
 
 	// deferred requeue
