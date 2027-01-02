@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -82,16 +83,16 @@ func New(opts *Options) (*NSQAdmin, error) {
 	}
 
 	for _, address := range opts.NSQLookupdHTTPAddresses {
-		_, err := net.ResolveTCPAddr("tcp", address)
+		err := validateAddress(address)
 		if err != nil {
-			return nil, fmt.Errorf("failed to resolve --lookupd-http-address (%s) - %s", address, err)
+			return nil, fmt.Errorf("invalid --lookupd-http-address (%s) - %s", address, err)
 		}
 	}
 
 	for _, address := range opts.NSQDHTTPAddresses {
-		_, err := net.ResolveTCPAddr("tcp", address)
+		err := validateAddress(address)
 		if err != nil {
-			return nil, fmt.Errorf("failed to resolve --nsqd-http-address (%s) - %s", address, err)
+			return nil, fmt.Errorf("invalid --nsqd-http-address (%s) - %s", address, err)
 		}
 	}
 
@@ -121,6 +122,16 @@ func New(opts *Options) (*NSQAdmin, error) {
 	}
 
 	return n, nil
+}
+
+// validateAddress checks the format of a host:port address, without resolving it
+func validateAddress(address string) error {
+	_, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	_, err = strconv.ParseUint(port, 10, 16)
+	return err
 }
 
 func normalizeBasePath(p string) string {
